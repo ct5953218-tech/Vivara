@@ -1,0 +1,40 @@
+# Vivara services for one Linux server (milestone 1: database and API).
+# MinIO, workers, push server, admin console and reverse proxy are added in later milestones.
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: vivara
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: vivara
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vivara"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    image: vivara/server:${VIVARA_VERSION:-latest}
+    build: ../server
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgres://vivara:${POSTGRES_PASSWORD}@postgres:5432/vivara
+      SESSION_SECRET: ${SESSION_SECRET}
+      ACTIVATION_PEPPER: ${ACTIVATION_PEPPER}
+      EXPORT_KEY: ${EXPORT_KEY}
+      CODE_KEYS: ${CODE_KEYS}
+      ADMIN_BOOTSTRAP_TOKEN: ${ADMIN_BOOTSTRAP_TOKEN}
+    ports:
+      - "3000:3000"
+
+volumes:
+  postgres-data:

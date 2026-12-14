@@ -1,0 +1,49 @@
+# Vivara
+
+Ready-made gifts with a signed QR code that opens a private, living memory:
+photos, videos, voice and messages that can stay sealed until a future date.
+Everything runs on a private network with no internet.
+
+## Repository
+
+| Folder | What it holds | Status |
+| --- | --- | --- |
+| `server/` | API server: Node.js, TypeScript, Express, PostgreSQL | Milestone 1 done |
+| `admin/` | Admin console: Next.js | Milestone 3 |
+| `android/` | Android app: Kotlin, Jetpack Compose | Milestone 2 |
+| `deploy/` | Docker Compose, offline install bundle | Started; completed in milestone 5 |
+| `docs/` | Technical notes for developers | Ongoing |
+
+The full design is in the **Vivara Software Development Document** (shared separately).
+
+## Milestones
+
+1. **Server core** — done: mock CID sign-in, signed gift codes, batches, activation, memories, reveal, time-locks, sharing, access requests, events, support tools.
+2. Android app.
+3. Admin console.
+4. Live features: media uploads, push server and background service, workers, export, premium store.
+5. Operations: offline bundle, backups, monitoring, load tests.
+6. Pilot readiness.
+
+## Running the server for development
+
+Requirements: Node.js 22 and PostgreSQL 16.
+
+```bash
+cd server
+npm install
+createdb vivara                     # or point DATABASE_URL at another database
+DATABASE_URL=postgres://localhost:5432/vivara npm run dev
+```
+
+Development defaults are used for secrets when `NODE_ENV` is not `production`.
+In production every secret must be set (see `deploy/.env.example`).
+
+Run the tests (they need an empty database they may wipe):
+
+```bash
+createdb vivara_test
+TEST_DATABASE_URL=postgres://localhost:5432/vivara_test npm test
+```
+
+See `docs/server.md` for the API and how codes work.

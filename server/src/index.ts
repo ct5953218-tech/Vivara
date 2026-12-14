@@ -1,0 +1,29 @@
+import { createApp } from './app.js';
+import { loadConfig } from './config.js';
+import { migrate } from './db/migrate.js';
+import { createPool } from './db/pool.js';
+import { isValidCid } from './lib/cid.js';
+import { getSettings } from './lib/settings.js';
+import { MockIdentityProvider } from './modules/identity/index.js';
+import { MockPaymentProvider } from './modules/payment/index.js';
+
+const config = loadConfig();
+const db = createPool(config.databaseUrl);
+
+const applied = await migrate(db);
+if (applied.length) console.log(`Applied migrations: ${applied.join(', ')}`);
+
+const identity = new MockIdentityProvider(async (cid) => isValidCid(cid, (await getSettings(db)).cidLengths));
+const app = createApp({ config, db, identity, payment: new MockPaymentProvider(), now: () => new Date() });
+
+const server = app.listen(config.port, () => {
+  console.log(`Vivara API listening on port ${config.port} (identity: ${identity.name})`);
+});
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, () => {
+    server.close(() => {
+      db.end().finally(() => process.exit(0));
+    });
+  });
+}
