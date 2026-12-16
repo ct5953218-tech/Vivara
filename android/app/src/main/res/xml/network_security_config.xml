@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Development: plain HTTP is allowed so the app can reach a test server.
+  Before the pilot: set cleartextTrafficPermitted="false" and add the network's
+  internal certificate authority as res/raw/internal_ca with a <certificates src="@raw/internal_ca"/> line.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

@@ -10,7 +10,7 @@ Everything runs on a private network with no internet.
 | --- | --- | --- |
 | `server/` | API server: Node.js, TypeScript, Express, PostgreSQL | Milestone 1 done |
 | `admin/` | Admin console: Next.js | Milestone 3 |
-| `android/` | Android app: Kotlin, Jetpack Compose | Milestone 2 |
+| `android/` | Android app: Kotlin, Jetpack Compose | Milestone 2 written, first build pending |
 | `deploy/` | Docker Compose, offline install bundle | Started; completed in milestone 5 |
 | `docs/` | Technical notes for developers | Ongoing |
 
@@ -19,7 +19,7 @@ The full design is in the **Vivara Software Development Document** (shared separ
 ## Milestones
 
 1. **Server core** — done: mock CID sign-in, signed gift codes, batches, activation, memories, reveal, time-locks, sharing, access requests, events, support tools.
-2. Android app.
+2. **Android app** — written (sign-in, scan, activate, memories, sharing, requests, My QR); first build in Android Studio pending.
 3. Admin console.
 4. Live features: media uploads, push server and background service, workers, export, premium store.
 5. Operations: offline bundle, backups, monitoring, load tests.
