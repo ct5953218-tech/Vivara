@@ -1,10 +1,11 @@
-# Vivara services for one Linux server: database, media storage (MinIO), API,
-# background worker, push server and admin console.
-# First admin after the first start:
-#   docker compose exec api npm run staff:create -- --username <name> --roles admin
+# Vivara services for one Linux server: reverse proxy (nginx, TLS), database, media
+# storage (MinIO), API, background worker, push server and admin console.
+# Optional monitoring (Prometheus, Grafana, exporters): docker compose --profile monitoring up -d
 #
-# Put a reverse proxy (TLS) in front of api (3000), push (3001) and admin (3100).
-# The push server needs WebSocket upgrades passed through on /push.
+# Normally installed and upgraded with deploy/bundle/install.sh and upgrade.sh.
+# First admin: docker compose exec api npm run staff:create -- --username <name> --roles admin
+#
+# Only nginx is reachable from the network: 443 for phones, 8443 for the admin console.
 
 x-server-env: &server-env
   NODE_ENV: production
@@ -19,6 +20,7 @@ x-server-env: &server-env
   S3_ACCESS_KEY: ${MINIO_USER}
   S3_SECRET_KEY: ${MINIO_PASSWORD}
   WORK_DIR: /app/data/work
+  METRICS_TOKEN: ${METRICS_TOKEN}
 
 services:
   postgres:
@@ -37,7 +39,7 @@ services:
       retries: 5
 
   minio:
-    image: minio/minio:latest
+    image: minio/minio:${MINIO_TAG:-latest}
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
@@ -50,7 +52,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-    # The MinIO console (9001) is for operators only; keep it off the public network.
+    # The MinIO console (9001) is for operators only: reachable from the server itself.
     ports:
       - "127.0.0.1:9001:9001"
 
@@ -66,8 +68,13 @@ services:
     environment:
       <<: *server-env
       PORT: 3000
-    ports:
-      - "3000:3000"
+      VIVARA_SERVICE: api
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
 
   worker:
     image: vivara/server:${VIVARA_VERSION:-latest}
@@ -78,10 +85,15 @@ services:
         condition: service_started
     environment:
       <<: *server-env
+      VIVARA_SERVICE: worker
+      WORKER_PORT: 3002
     volumes:
       - worker-scratch:/app/data/work
     healthcheck:
-      disable: true
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3002/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
 
   push:
     image: vivara/server:${VIVARA_VERSION:-latest}
@@ -93,8 +105,7 @@ services:
     environment:
       <<: *server-env
       PUSH_PORT: 3001
-    ports:
-      - "3001:3001"
+      VIVARA_SERVICE: push
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://localhost:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
@@ -109,11 +120,77 @@ services:
       - api
     environment:
       VIVARA_API_URL: http://api:3000
-      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      COOKIE_SECURE: "true"
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      - api
+      - push
+      - admin
+    volumes:
+      - ./nginx/vivara.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./certs:/etc/nginx/certs:ro
     ports:
-      - "3100:3100"
+      - "80:80"
+      - "443:443"
+      - "${ADMIN_BIND:-0.0.0.0}:8443:8443"
+
+  # ---- Optional monitoring: docker compose --profile monitoring up -d ----
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    profiles: [monitoring]
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=30d
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ./secrets/metrics_token:/etc/prometheus/metrics_token:ro
+      - prometheus-data:/prometheus
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    profiles: [monitoring]
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD}
+      GF_SERVER_ROOT_URL: "%(protocol)s://%(domain)s:8443/grafana/"
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+
+  node-exporter:
+    image: prom/node-exporter:v1.8.2
+    profiles: [monitoring]
+    restart: unless-stopped
+    command:
+      - --path.rootfs=/host
+      - --collector.textfile.directory=/textfile
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+      # backup.sh writes vivara_backup_last_success_timestamp_seconds here.
+      - ./metrics:/textfile:ro
+
+  postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.15.0
+    profiles: [monitoring]
+    restart: unless-stopped
+    environment:
+      DATA_SOURCE_NAME: postgresql://vivara:${POSTGRES_PASSWORD}@postgres:5432/vivara?sslmode=disable
 
 volumes:
   postgres-data:
   minio-data:
   worker-scratch:
+  prometheus-data:
+  grafana-data:

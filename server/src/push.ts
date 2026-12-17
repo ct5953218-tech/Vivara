@@ -9,6 +9,8 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { loadConfig, type Config } from './config.js';
 import { createPool } from './db/pool.js';
 import { verifySession } from './lib/crypto.js';
+import { log } from './lib/log.js';
+import { client, createRegistry } from './lib/metrics.js';
 
 interface Client {
   socket: WebSocket;
@@ -30,6 +32,19 @@ function tokenFrom(req: IncomingMessage): string | null {
 
 export async function startPush(config: Config, db: pg.Pool, port = config.pushPort): Promise<PushServer> {
   const clients = new Map<number, Set<Client>>();
+  const registry = createRegistry('push');
+  new client.Gauge({
+    name: 'vivara_push_connections',
+    help: 'Open phone connections',
+    registers: [registry],
+    collect() {
+      let n = 0;
+      for (const set of clients.values()) n += set.size;
+      this.set(n);
+    },
+  });
+  const sentTotal = new client.Counter({ name: 'vivara_push_events_sent_total', help: 'Events sent to phones', registers: [registry] });
+  const rejectedTotal = new client.Counter({ name: 'vivara_push_rejected_total', help: 'Connections refused (bad or expired session)', registers: [registry] });
 
   async function deliver(accountId: number, eventIds?: number[]) {
     const set = clients.get(accountId);
@@ -54,7 +69,10 @@ export async function startPush(config: Config, db: pg.Pool, port = config.pushP
         sent = true;
       }
     }
-    if (sent) await db.query('UPDATE event SET delivered_at = now() WHERE id = ANY($1)', [rows.map((e) => e.id)]);
+    if (sent) {
+      sentTotal.inc(rows.length);
+      await db.query('UPDATE event SET delivered_at = now() WHERE id = ANY($1)', [rows.map((e) => e.id)]);
+    }
   }
 
   // A dedicated connection for LISTEN.
@@ -63,10 +81,22 @@ export async function startPush(config: Config, db: pg.Pool, port = config.pushP
   await listener.query('LISTEN vivara_event');
   listener.on('notification', (n) => {
     const [account, id] = (n.payload ?? '').split(':').map(Number);
-    if (account && clients.has(account)) deliver(account, [id]).catch((e) => console.error('push deliver', e));
+    if (account && clients.has(account)) deliver(account, [id]).catch((e) => log.error('push deliver failed', e));
+  });
+  // If the LISTEN connection drops, stop: the container restarts and phones reconnect.
+  listener.on('error', (e) => {
+    log.error('push lost its database connection', e);
+    process.exitCode = 1;
+    setTimeout(() => process.exit(1), 100);
   });
 
-  const http = createServer((req, res) => {
+  const http = createServer(async (req, res) => {
+    if (req.url === '/metrics') {
+      const token = process.env.METRICS_TOKEN;
+      if (token && req.headers.authorization !== `Bearer ${token}`) return void res.writeHead(401).end();
+      res.writeHead(200, { 'content-type': registry.contentType }).end(await registry.metrics());
+      return;
+    }
     if (req.url === '/health') {
       let connections = 0;
       for (const set of clients.values()) connections += set.size;
@@ -83,6 +113,7 @@ export async function startPush(config: Config, db: pg.Pool, port = config.pushP
     const token = tokenFrom(req);
     const claims = token ? verifySession(token, config.sessionSecret, Math.floor(Date.now() / 1000)) : null;
     if (!claims) {
+      rejectedTotal.inc();
       socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
       return socket.destroy();
     }
@@ -94,6 +125,7 @@ export async function startPush(config: Config, db: pg.Pool, port = config.pushP
       )
     ).rows[0];
     if (!account || account.status !== 'active' || account.revoked_at) {
+      rejectedTotal.inc();
       socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
       return socket.destroy();
     }
@@ -113,7 +145,7 @@ export async function startPush(config: Config, db: pg.Pool, port = config.pushP
       });
       ws.send(JSON.stringify({ type: 'hello' }));
       // Anything that arrived while the phone was offline.
-      deliver(account.id).catch((e) => console.error('push backlog', e));
+      deliver(account.id).catch((e) => log.error('push backlog failed', e));
     });
   });
 
@@ -145,10 +177,11 @@ export async function startPush(config: Config, db: pg.Pool, port = config.pushP
 }
 
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop()!)) {
+  process.env.VIVARA_SERVICE ??= 'push';
   const config = loadConfig();
   const db = createPool(config.databaseUrl);
   const server = await startPush(config, db);
-  console.log(`Vivara push server on port ${server.port}`);
+  log.info('push listening', { port: server.port });
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.on(signal, async () => {
       await server.close();

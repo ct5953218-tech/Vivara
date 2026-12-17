@@ -1,6 +1,7 @@
 import express from 'express';
 import type { AppContext } from './context.js';
 import { errorHandler } from './http.js';
+import { createRegistry, databaseGauges, httpMetrics, metricsHandler } from './lib/metrics.js';
 import { notFound } from './lib/errors.js';
 import { accountRoutes } from './routes/account.js';
 import { adminRoutes } from './routes/admin/index.js';
@@ -14,11 +15,29 @@ export function createApp(ctx: AppContext): express.Express {
   app.disable('x-powered-by');
   // Behind the internal reverse proxy, so client addresses come from it.
   app.set('trust proxy', 'loopback, uniquelocal');
+  const registry = createRegistry('api');
+  databaseGauges(registry, ctx.db);
+  app.use(httpMetrics(registry));
   app.use(express.json({ limit: '1mb' }));
 
+  // Liveness: the process answers. Readiness: it can reach the database and media storage.
   app.get('/health', (_req, res) => {
     res.json({ status: 'ok' });
   });
+  app.get('/health/ready', async (_req, res) => {
+    const checks: Record<string, string> = {};
+    await ctx.db.query('SELECT 1').then(
+      () => (checks.database = 'ok'),
+      () => (checks.database = 'unreachable'),
+    );
+    await ctx.storage.size('health/probe').then(
+      () => (checks.storage = 'ok'),
+      () => (checks.storage = 'unreachable'),
+    );
+    const ok = Object.values(checks).every((v) => v === 'ok');
+    res.status(ok ? 200 : 503).json({ status: ok ? 'ok' : 'degraded', checks });
+  });
+  app.get('/metrics', metricsHandler(registry));
 
   const api = express.Router();
   api.use(accountRoutes(ctx));

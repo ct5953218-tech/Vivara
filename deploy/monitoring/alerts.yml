@@ -1,0 +1,87 @@
+# Alert rules. Grafana shows firing alerts on the Vivara dashboard; connect Alertmanager
+# or Grafana contact points (email on the private network) to be notified.
+groups:
+  - name: vivara
+    rules:
+      - alert: VivaraServiceDown
+        expr: up{job=~"vivara-.*"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.job }} is not answering"
+          runbook: "docs/operations.md#service-down"
+
+      - alert: VivaraApiErrors
+        expr: |
+          sum(rate(vivara_http_request_duration_seconds_count{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(vivara_http_request_duration_seconds_count[5m])), 1) > 0.02
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: "More than 2% of API requests fail"
+          runbook: "docs/operations.md#api-errors"
+
+      - alert: VivaraApiSlow
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(vivara_http_request_duration_seconds_bucket{route!~".*chunks.*|/api/v1/media/:token"}[5m]))) > 1
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "95% of API requests take longer than 1 s"
+          runbook: "docs/operations.md#api-slow"
+
+      - alert: VivaraJobQueueBacklog
+        expr: vivara_job_oldest_queued_seconds > 900
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Background jobs have waited over 15 minutes (add a worker or check the worker)"
+          runbook: "docs/operations.md#job-backlog"
+
+      - alert: VivaraJobsFailing
+        expr: sum(vivara_jobs{status="failed"}) > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} background jobs failed for good (admin console → System health)"
+          runbook: "docs/operations.md#failed-jobs"
+
+      - alert: VivaraWorkerStuck
+        expr: time() - vivara_worker_last_loop_timestamp_seconds > 600
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "The worker loop has not run for 10 minutes"
+          runbook: "docs/operations.md#service-down"
+
+      - alert: VivaraPushConnectionsDropped
+        expr: vivara_push_connections < 0.5 * avg_over_time(vivara_push_connections[1h]) and avg_over_time(vivara_push_connections[1h]) > 50
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Phone connections to the push server halved within an hour (network or proxy problem?)"
+          runbook: "docs/operations.md#push"
+
+      - alert: VivaraDiskFilling
+        expr: |
+          node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"} < 0.15
+        for: 15m
+        labels: { severity: critical }
+        annotations:
+          summary: "Less than 15% disk space left on {{ $labels.mountpoint }}"
+          runbook: "docs/operations.md#disk"
+
+      - alert: VivaraBackupMissing
+        expr: time() - vivara_backup_last_success_timestamp_seconds > 26 * 3600
+        for: 30m
+        labels: { severity: critical }
+        annotations:
+          summary: "No successful backup in the last 26 hours"
+          runbook: "docs/operations.md#backups"
+
+      - alert: VivaraReportsWaiting
+        expr: vivara_reports_open > 20
+        for: 1h
+        labels: { severity: info }
+        annotations:
+          summary: "{{ $value }} content reports are waiting for moderators"

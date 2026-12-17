@@ -1,4 +1,5 @@
 // Shared HTTP helpers: async handlers, auth, rate limiting, errors.
+import { log } from './lib/log.js';
 
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { z } from 'zod';
@@ -98,6 +99,6 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     res.status(400).json({ error: { code: 'invalid_json', message: 'The request body is not valid JSON' } });
     return;
   }
-  console.error(err);
+  log.error('request failed', err, { method: _req.method, route: _req.route?.path ?? _req.path.split('/').slice(0, 4).join('/') });
   res.status(500).json({ error: { code: 'internal_error', message: 'Something went wrong' } });
 }

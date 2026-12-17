@@ -18,3 +18,9 @@ android/local.properties
 next-env.d.ts
 *.tsbuildinfo
 server/data/
+deploy/.env
+deploy/secrets/
+deploy/certs/
+deploy/metrics/
+deploy/images/
+*.tar.zst

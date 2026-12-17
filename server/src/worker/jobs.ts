@@ -15,6 +15,10 @@ import { isLocked, todayIn } from '../lib/time.js';
 import { addEvent } from '../services/events.js';
 import { loadItems, loadMemory, revealMemory, type MemoryRow } from '../services/memories.js';
 import { MediaRejected, processPhoto, processVideo, processVoice } from './ffmpeg.js';
+import { log } from '../lib/log.js';
+
+/** Optional hooks so the worker process can count jobs without the tests needing metrics. */
+export const jobHooks: { onFinished?: (kind: string, result: 'done' | 'retry' | 'failed', seconds: number) => void } = {};
 
 export type WorkerContext = Pick<AppContext, 'db' | 'storage' | 'config' | 'now'>;
 
@@ -185,11 +189,13 @@ export async function runNextJob(ctx: WorkerContext): Promise<boolean> {
     )
   ).rows[0] as JobRow | undefined;
   if (!job) return false;
+  const started = Date.now();
   try {
     const handler = HANDLERS[job.kind];
     if (!handler) throw new Error(`Unknown job kind ${job.kind}`);
     await handler(ctx, job);
     await ctx.db.query("UPDATE job SET status = 'done', updated_at = now(), last_error = NULL WHERE id = $1", [job.id]);
+    jobHooks.onFinished?.(job.kind, 'done', (Date.now() - started) / 1000);
   } catch (e) {
     const message = (e as Error).message.slice(0, 1000);
     const failed = job.attempts >= MAX_ATTEMPTS;
@@ -197,7 +203,9 @@ export async function runNextJob(ctx: WorkerContext): Promise<boolean> {
       `UPDATE job SET status = $2, last_error = $3, run_after = $4, updated_at = now() WHERE id = $1`,
       [job.id, failed ? 'failed' : 'queued', message, new Date(ctx.now().getTime() + 60_000 * job.attempts)],
     );
+    jobHooks.onFinished?.(job.kind, failed ? 'failed' : 'retry', (Date.now() - started) / 1000);
     if (failed) await onJobFailed(ctx, job, message);
+    else log.warn('job will retry', { jobId: job.id, kind: job.kind, attempt: job.attempts, error: message });
   }
   return true;
 }
@@ -212,7 +220,7 @@ async function onJobFailed(ctx: WorkerContext, job: JobRow, message: string) {
   if (job.kind === 'build_export') {
     await ctx.db.query("UPDATE export SET status = 'failed' WHERE id = $1", [(job.payload as { exportId: string }).exportId]);
   }
-  console.error(`Job ${job.id} (${job.kind}) failed: ${message}`);
+  log.error('job failed for good', message, { jobId: job.id, kind: job.kind });
 }
 
 // ---- Scheduled tasks ----
@@ -288,4 +296,14 @@ export async function runScheduledTasks(ctx: WorkerContext): Promise<void> {
   await notifyUnlocks(ctx);
   await finalizeDeletions(ctx);
   await cleanup(ctx);
+  await pruneJobs(ctx);
+}
+
+/** Keeps done jobs for 30 days for troubleshooting, then removes them; failed jobs stay until handled. */
+export async function pruneJobs(ctx: WorkerContext): Promise<number> {
+  const r = await ctx.db.query(
+    "DELETE FROM job WHERE status = 'done' AND updated_at < $1::timestamptz - interval '30 days'",
+    [ctx.now()],
+  );
+  return r.rowCount ?? 0;
 }

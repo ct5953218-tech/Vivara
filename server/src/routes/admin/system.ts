@@ -58,6 +58,62 @@ export function systemRoutes(ctx: AppContext): Router {
 
   // ---- Dashboard (any staff role) ----
 
+  // ---- System health (admins): background jobs, uploads, storage ----
+
+  r.get(
+    '/system/health',
+    admin,
+    handle(async (_req, res) => {
+      const [jobs, oldest, failed, uploads, events, media, db] = await Promise.all([
+        ctx.db.query('SELECT kind, status, count(*)::int AS n FROM job GROUP BY kind, status ORDER BY kind, status'),
+        ctx.db.query("SELECT EXTRACT(EPOCH FROM now() - min(run_after))::float AS age FROM job WHERE status = 'queued' AND run_after <= now()"),
+        ctx.db.query("SELECT id, kind, attempts, last_error, updated_at FROM job WHERE status = 'failed' ORDER BY updated_at DESC LIMIT 50"),
+        ctx.db.query("SELECT count(*)::int AS n, COALESCE(sum(size_bytes), 0)::bigint AS bytes FROM upload WHERE status = 'uploading'"),
+        ctx.db.query("SELECT count(*)::int AS n, EXTRACT(EPOCH FROM now() - min(created_at))::float AS oldest FROM event WHERE delivered_at IS NULL"),
+        ctx.db.query(`SELECT count(*) FILTER (WHERE processing_state = 'processing')::int AS processing,
+                             count(*) FILTER (WHERE processing_state = 'failed')::int AS failed,
+                             COALESCE(sum(size_bytes), 0)::bigint AS bytes FROM memory_item WHERE type <> 'text'`),
+        ctx.db.query('SELECT pg_database_size(current_database())::bigint AS bytes'),
+      ]);
+      const storageOk = await ctx.storage.size('health/probe').then(() => true, () => false);
+      res.json({
+        jobs: jobs.rows,
+        oldestQueuedSeconds: oldest.rows[0].age ?? 0,
+        failedJobs: failed.rows.map((j) => ({ id: j.id, kind: j.kind, attempts: j.attempts, error: j.last_error, at: j.updated_at })),
+        openUploads: { count: uploads.rows[0].n, bytes: Number(uploads.rows[0].bytes) },
+        undeliveredEvents: { count: events.rows[0].n, oldestSeconds: events.rows[0].oldest ?? 0 },
+        media: { processing: media.rows[0].processing, failed: media.rows[0].failed, bytes: Number(media.rows[0].bytes) },
+        databaseBytes: Number(db.rows[0].bytes),
+        storage: storageOk ? 'ok' : 'unreachable',
+        storageDriver: ctx.config.storage.driver,
+      });
+    }),
+  );
+
+  // Puts a failed job back in the queue (for example after fixing disk space or storage).
+  r.post(
+    '/jobs/:id/retry',
+    admin,
+    handle(async (req, res) => {
+      const id = idParam(req, 'id');
+      const job = (
+        await ctx.db.query(
+          "UPDATE job SET status = 'queued', attempts = 0, run_after = now(), updated_at = now() WHERE id = $1 AND status = 'failed' RETURNING id, kind, payload",
+          [id],
+        )
+      ).rows[0];
+      if (!job) throw notFound('job_not_found', 'No failed job with that number');
+      if (job.kind === 'process_media') {
+        await ctx.db.query("UPDATE memory_item SET processing_state = 'processing', failure_reason = NULL WHERE id = $1", [job.payload.itemId]);
+      }
+      if (job.kind === 'build_export') {
+        await ctx.db.query("UPDATE export SET status = 'building' WHERE id = $1", [job.payload.exportId]);
+      }
+      await audit(ctx.db, actor(req), 'job.retry', String(id), { kind: job.kind });
+      res.json({ id, status: 'queued' });
+    }),
+  );
+
   r.get(
     '/dashboard',
     handle(async (_req, res) => {

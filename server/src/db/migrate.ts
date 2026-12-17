@@ -5,8 +5,24 @@ import type pg from 'pg';
 
 const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), 'migrations');
 
-/** Applies every .sql file in migrations/ that has not run yet, in name order. */
+const LOCK_ID = 727274; // any constant; serialises migrations across API and worker processes
+
+/**
+ * Applies every .sql file in migrations/ that has not run yet, in name order.
+ * Safe when several processes start at once: they take turns through an advisory lock.
+ */
 export async function migrate(db: pg.Pool): Promise<string[]> {
+  const lock = await db.connect();
+  try {
+    await lock.query('SELECT pg_advisory_lock($1)', [LOCK_ID]);
+    return await migrateLocked(db);
+  } finally {
+    await lock.query('SELECT pg_advisory_unlock($1)', [LOCK_ID]).catch(() => undefined);
+    lock.release();
+  }
+}
+
+async function migrateLocked(db: pg.Pool): Promise<string[]> {
   await db.query(`CREATE TABLE IF NOT EXISTS schema_migration (
     name text PRIMARY KEY,
     applied_at timestamptz NOT NULL DEFAULT now()

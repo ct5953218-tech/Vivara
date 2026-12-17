@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: vivara
+    folder: Vivara
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

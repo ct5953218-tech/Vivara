@@ -97,6 +97,17 @@ tokens, so one can never stand in for the other. Every change is written to `aud
 Staff accounts lock for 15 minutes after 5 failed sign-ins; a used authenticator code cannot be
 reused. The first admin is created with `npm run staff:create -- --username <name> --roles admin`.
 
+## Monitoring endpoints
+
+| Process | Endpoints |
+| --- | --- |
+| API (3000) | `/health` (alive), `/health/ready` (database and storage), `/metrics` |
+| Worker (3002) | `/health` (loop ran in the last 10 minutes), `/metrics` |
+| Push (3001) | `/health`, `/metrics` |
+
+With `METRICS_TOKEN` set, `/metrics` needs `Authorization: Bearer <token>`. nginx doesn't expose
+these endpoints, except `/health`, which shows the API's readiness.
+
 ## Rules implemented
 
 - Viewers of an unrevealed memory see only "This memory is being prepared".

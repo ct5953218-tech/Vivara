@@ -26,15 +26,22 @@ class SessionStore(context: Context) {
         get() = prefs.getString("display_name", null)
         set(value) = prefs.edit().putString("display_name", value).apply()
 
-    /** Push server address. Default: the API's host on port 3001, ws:// or wss:// to match. */
+    /**
+     * Push server address. Behind the production proxy (https) it is wss://<host>/push;
+     * on a development server (http, no proxy) the push server's own port 3001.
+     */
     var pushUrl: String
         get() = prefs.getString("push_url", null) ?: defaultPushUrl()
         set(value) = prefs.edit().putString("push_url", value.trimEnd('/')).apply()
 
     private fun defaultPushUrl(): String {
         val uri = android.net.Uri.parse(serverUrl)
-        val scheme = if (uri.scheme == "https") "wss" else "ws"
-        return "$scheme://${uri.host}:3001/push"
+        return if (uri.scheme == "https") {
+            val port = if (uri.port > 0) ":${uri.port}" else ""
+            "wss://${uri.host}$port/push"
+        } else {
+            "ws://${uri.host}:3001/push"
+        }
     }
 
     /** The newest event the phone has shown, so nothing is shown twice. */

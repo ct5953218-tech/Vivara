@@ -1,6 +1,6 @@
 {
   "name": "@vivara/admin",
-  "version": "0.3.0",
+  "version": "0.5.0",
   "private": true,
   "description": "Vivara admin console for staff: production, support, moderation, content and administration.",
   "scripts": {

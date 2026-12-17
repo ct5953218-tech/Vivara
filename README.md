@@ -11,7 +11,8 @@ Everything runs on a private network with no internet.
 | `server/` | API server: Node.js, TypeScript, Express, PostgreSQL | Milestones 1, 3 and 4 done |
 | `admin/` | Admin console: Next.js | Milestones 3 and 4 done |
 | `android/` | Android app: Kotlin, Jetpack Compose | Milestones 2 and 4 written, first build pending |
-| `deploy/` | Docker Compose, offline install bundle | Started; completed in milestone 5 |
+| `deploy/` | Docker Compose, nginx, offline bundle, backups, monitoring | Milestone 5 done |
+| `loadtest/` | k6 load-test scenarios and seed data | Written, first run pending |
 | `docs/` | Technical notes for developers | Ongoing |
 
 The full design is in the **Vivara Software Development Document** (shared separately).
@@ -22,7 +23,7 @@ The full design is in the **Vivara Software Development Document** (shared separ
 2. **Android app** — written (sign-in, scan, activate, memories, sharing, requests, My QR); first build in Android Studio pending.
 3. **Admin console** — done: staff accounts with authenticator sign-in and roles, batches, gifts, accounts, reports, premium content, staff, audit log, settings.
 4. **Live features** — server done: chunked media uploads with ffmpeg processing (photo 2,500 px, video 720p, voice AAC), expiring media links, worker (scheduled reveals, unlock notices, final deletion, cleanup), export ZIP, WebSocket push server, premium store with mock payment, app version check. Android: media capture, compression and upload queue, playback, background push service, export, report, store and update prompt (written; first build in Android Studio pending).
-5. Operations: offline bundle, backups, monitoring, load tests.
+5. **Operations** — done: offline install bundle (`build-bundle.sh`, `install.sh`, `upgrade.sh` with rollback steps), nginx with TLS from an internal certificate authority, encrypted daily backups with weekly restore test and restore script, Prometheus metrics on every service, readiness checks, JSON logs, alert rules and a Grafana dashboard, System health page in the admin console, load-test scenarios and seed script. Operations guide: `docs/operations.md`.
 6. Pilot readiness.
 
 ## Running the server for development

@@ -1,4 +1,5 @@
 import { createApp } from './app.js';
+import { log } from './lib/log.js';
 import { loadConfig } from './config.js';
 import { migrate } from './db/migrate.js';
 import { createPool } from './db/pool.js';
@@ -12,7 +13,7 @@ const config = loadConfig();
 const db = createPool(config.databaseUrl);
 
 const applied = await migrate(db);
-if (applied.length) console.log(`Applied migrations: ${applied.join(', ')}`);
+if (applied.length) log.info('migrations applied', { applied });
 
 const storage = createStorage(config.storage);
 await storage.ensureReady();
@@ -21,7 +22,7 @@ const identity = new MockIdentityProvider(async (cid) => isValidCid(cid, (await 
 const app = createApp({ config, db, identity, payment: new MockPaymentProvider(), storage, now: () => new Date() });
 
 const server = app.listen(config.port, () => {
-  console.log(`Vivara API listening on port ${config.port} (identity: ${identity.name})`);
+  log.info('api listening', { port: config.port, identity: identity.name, storage: config.storage.driver });
 });
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

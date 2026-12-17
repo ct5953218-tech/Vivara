@@ -16,6 +16,7 @@ const NAV: { href: string; label: string; roles: Role[] | 'all' }[] = [
   { href: '/reports', label: 'Reports', roles: ['moderator'] },
   { href: '/content', label: 'Premium content', roles: ['content'] },
   { href: '/staff', label: 'Staff', roles: ['admin'] },
+  { href: '/system', label: 'System health', roles: ['admin'] },
   { href: '/audit', label: 'Audit log', roles: ['admin'] },
   { href: '/settings', label: 'Settings', roles: ['admin'] },
   { href: '/account', label: 'My account', roles: 'all' },
