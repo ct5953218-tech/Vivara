@@ -1,7 +1,24 @@
-# Vivara services for one Linux server (milestone 3: database, API, admin console).
-# MinIO, workers, push server and reverse proxy are added in later milestones.
+# Vivara services for one Linux server: database, media storage (MinIO), API,
+# background worker, push server and admin console.
 # First admin after the first start:
 #   docker compose exec api npm run staff:create -- --username <name> --roles admin
+#
+# Put a reverse proxy (TLS) in front of api (3000), push (3001) and admin (3100).
+# The push server needs WebSocket upgrades passed through on /push.
+
+x-server-env: &server-env
+  NODE_ENV: production
+  DATABASE_URL: postgres://vivara:${POSTGRES_PASSWORD}@postgres:5432/vivara
+  SESSION_SECRET: ${SESSION_SECRET}
+  ACTIVATION_PEPPER: ${ACTIVATION_PEPPER}
+  EXPORT_KEY: ${EXPORT_KEY}
+  CODE_KEYS: ${CODE_KEYS}
+  STORAGE_DRIVER: s3
+  S3_ENDPOINT: http://minio:9000
+  S3_BUCKET: ${S3_BUCKET:-vivara}
+  S3_ACCESS_KEY: ${MINIO_USER}
+  S3_SECRET_KEY: ${MINIO_PASSWORD}
+  WORK_DIR: /app/data/work
 
 services:
   postgres:
@@ -19,6 +36,24 @@ services:
       timeout: 5s
       retries: 5
 
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD}
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    # The MinIO console (9001) is for operators only; keep it off the public network.
+    ports:
+      - "127.0.0.1:9001:9001"
+
   api:
     image: vivara/server:${VIVARA_VERSION:-latest}
     build: ../server
@@ -26,16 +61,45 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      minio:
+        condition: service_healthy
     environment:
-      NODE_ENV: production
+      <<: *server-env
       PORT: 3000
-      DATABASE_URL: postgres://vivara:${POSTGRES_PASSWORD}@postgres:5432/vivara
-      SESSION_SECRET: ${SESSION_SECRET}
-      ACTIVATION_PEPPER: ${ACTIVATION_PEPPER}
-      EXPORT_KEY: ${EXPORT_KEY}
-      CODE_KEYS: ${CODE_KEYS}
     ports:
       - "3000:3000"
+
+  worker:
+    image: vivara/server:${VIVARA_VERSION:-latest}
+    restart: unless-stopped
+    command: ["node", "dist/worker/index.js"]
+    depends_on:
+      api:
+        condition: service_started
+    environment:
+      <<: *server-env
+    volumes:
+      - worker-scratch:/app/data/work
+    healthcheck:
+      disable: true
+
+  push:
+    image: vivara/server:${VIVARA_VERSION:-latest}
+    restart: unless-stopped
+    command: ["node", "dist/push.js"]
+    depends_on:
+      api:
+        condition: service_started
+    environment:
+      <<: *server-env
+      PUSH_PORT: 3001
+    ports:
+      - "3001:3001"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
   admin:
     image: vivara/admin:${VIVARA_VERSION:-latest}
@@ -51,3 +115,5 @@ services:
 
 volumes:
   postgres-data:
+  minio-data:
+  worker-scratch:

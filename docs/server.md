@@ -1,4 +1,8 @@
-# Server (milestones 1 and 3)
+# Server (milestones 1, 3 and 4)
+
+Three processes from one image: the API (`dist/index.js`), the worker (`dist/worker/index.js`)
+and the push server (`dist/push.js`). Run as many of each as needed; they share only PostgreSQL
+and media storage.
 
 ## Structure
 
@@ -13,6 +17,9 @@ server/src
   modules/payment     replaceable payment system (mock for now)
   services/           memory access rules, events, audit log
   routes/             app API (/api/v1) and admin API (/admin/v1)
+  worker/             job queue, ffmpeg processing, export ZIP, scheduled tasks
+  push.ts             WebSocket push server fed by PostgreSQL LISTEN/NOTIFY
+  lib/storage.ts      media storage: local folder (development) or MinIO/S3
 ```
 
 ## Gift codes
@@ -42,11 +49,23 @@ All endpoints except sign-in and `check` need `Authorization: Bearer <token>`.
 | `GET /gifts` | Gifts I own |
 | `GET /memories/:id` · `PATCH /memories/:id` | View (filtered by role) · title, reveal date |
 | `POST /memories/:id/reveal` | Reveal now; time-locked items become sealed |
-| `POST /memories/:id/items` · `PATCH /items/:id` · `DELETE /items/:id` | Text items (media in milestone 4) |
+| `POST /memories/:id/items` · `PATCH /items/:id` · `DELETE /items/:id` | Text items; edit or delete any item |
+| `POST /memories/:id/uploads` | Start a photo/video/voice upload `{type, mimeType, sizeBytes, unlockOn?, text?}` → `{id, chunkBytes, chunkCount}`; limits checked first |
+| `PUT /uploads/:id/chunks/:n` · `GET /uploads/:id` | Send a 4 MB chunk (raw bytes) · which chunks arrived, to resume |
+| `POST /uploads/:id/complete` · `DELETE /uploads/:id` | Create the item (state `processing`) · cancel |
+| `GET /items/:id/media` | 15-minute links for the file and thumbnail, checked against viewing rules |
+| `GET /media/:token` | The file itself (no session; Range supported for video seeking) |
+| `POST /memories/:id/export` · `GET /exports/:id` | Build a ZIP of unlocked items (owner; viewers during a deletion notice) · status and download link, kept 7 days |
+| `GET /store/items` · `POST /store/purchases` · `GET /me/purchases` · `GET /store/items/:id/asset` | Premium store (mock payment), purchase history, file of an owned item |
+| `GET /app/version?current=0.3.1` | Latest and minimum app version (no sign-in), set in the admin console |
 | `GET/POST /memories/:id/shares` · `DELETE /memories/:id/shares/:cid` | Viewers by CID |
 | `POST /memories/:id/access-requests` · `GET /memories/:id/access-requests` · `PATCH /access-requests/:id` | Ask for access · owner's pending list · approve / decline / block |
 | `GET /shared-with-me` | Memories shared with me |
-| `GET /events?since=<id>` | Events I missed (shares, reveals, requests, deletion notices) |
+| `GET /events?since=<id>` | Events I missed (shares, reveals, unlocks, requests, media ready/failed, exports, deletion notices) |
+
+Push: the app's background service opens `ws://<server>:3001/push` with `Authorization: Bearer <token>`
+(or `?token=`). It receives `{"type":"events","events":[...]}` the moment an event is stored, and the
+backlog on connecting. Server pings every 60 s; the app may send `{"type":"ping"}`.
 
 Errors: `{"error": {"code": "activation_code_wrong", "message": "...", ...details}}`.
 
@@ -83,14 +102,23 @@ reused. The first admin is created with `npm run staff:create -- --username <nam
 - Viewers of an unrevealed memory see only "This memory is being prepared".
 - Locked items: viewers get type, sender and date only; the content never leaves the server.
 - Unlock dates are calendar dates in the `unlock_time_zone` setting, judged by the server clock.
-- A reveal date that has passed is applied on the next access (the worker takes over in milestone 4).
+- Reveal dates are applied by the worker every minute (and on the next access, whichever is first).
+- When a time-locked item opens, owner and viewers get one `item_unlocked` event.
+- Media: the server checks type and size before upload and the first bytes of the file; the worker
+  checks the real content with ffprobe. Photos are cut to 2,500 px JPEG with all metadata (location)
+  removed; videos become 720p H.264/AAC MP4 (copied as-is when already within that), at most 3 minutes;
+  voice notes become 64 kbps AAC, at most 5 minutes. Limits are settings in the admin console.
+  A rejected file is marked `failed` with a reason the app shows to the owner; viewers never see it.
+- The storage limit per gift (`storageLimitBytes`) is off until set (still an open business decision).
+- After the notice period the worker deletes memories with all files and exports, and frees the CID
+  of a deleted account (the person can sign up again).
+- Unfinished uploads are removed after 24 hours, exports after 7 days.
 - After reveal, time-locked items are sealed; new locked items added after reveal are sealed at once.
 - Anyone who can see a memory can report it (`POST /api/v1/memories/:id/reports`); items hidden by a
   moderator disappear for viewers and show as hidden to the owner; suspended accounts cannot sign in.
 
 ## Not yet built
 
-Media uploads and MinIO, push server and background delivery, workers (scheduled reveal, unlock
-notifications, final deletion after the notice period), export ZIP, the premium store in the app.
 The Docker image build is written but was not run in the development workspace (no access to Docker
-Hub there); build it once outside the network.
+Hub there); build it once outside the network. The MinIO driver is written against the S3 API but was
+only tested with the local-folder driver here; run one upload against MinIO after the first deployment.

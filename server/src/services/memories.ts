@@ -30,6 +30,10 @@ export interface ItemRow {
   unlock_on: string | null;
   sealed: boolean;
   hidden: boolean;
+  mime_type: string | null;
+  thumb_key: string | null;
+  duration_seconds: string | null;
+  failure_reason: string | null;
   position: number;
   created_at: Date;
 }
@@ -88,13 +92,23 @@ function itemForOwner(item: ItemRow, today: string) {
     id: item.id,
     type: item.type,
     text: item.text,
-    mediaKey: item.media_key,
     processingState: item.processing_state,
     unlockOn: item.unlock_on,
     locked: isLocked(item.unlock_on, today),
     sealed: item.sealed,
     hidden: item.hidden,
+    ...mediaFields(item),
+    failureReason: item.failure_reason,
     createdAt: item.created_at,
+  };
+}
+
+function mediaFields(item: ItemRow) {
+  if (item.type === 'text') return {};
+  return {
+    mimeType: item.mime_type,
+    durationSeconds: item.duration_seconds === null ? null : Number(item.duration_seconds),
+    hasThumb: item.thumb_key !== null,
   };
 }
 
@@ -107,9 +121,9 @@ function itemForViewer(item: ItemRow, today: string, ownerName: string) {
     id: item.id,
     type: item.type,
     text: item.text,
-    mediaKey: item.media_key,
     unlockOn: item.unlock_on,
     locked: false,
+    ...mediaFields(item),
     createdAt: item.created_at,
   };
 }
@@ -144,6 +158,8 @@ export async function presentMemory(db: Queryable, memory: MemoryRow, role: Role
     revealedAt: memory.revealed_at,
     deleteAfter: memory.delete_after,
     // Items hidden by a moderator are not shown to viewers.
-    items: items.filter((i) => !i.hidden).map((i) => itemForViewer(i, today, base.ownerName)),
+    items: items
+      .filter((i) => !i.hidden && (i.type === 'text' || i.processing_state === 'ready'))
+      .map((i) => itemForViewer(i, today, base.ownerName)),
   };
 }

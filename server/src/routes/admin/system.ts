@@ -1,6 +1,6 @@
 // Dashboard, premium content, staff accounts, audit log and settings.
 
-import { Router } from 'express';
+import express, { Router } from 'express';
 import { z } from 'zod';
 import type { AppContext } from '../../context.js';
 import { withTransaction } from '../../db/pool.js';
@@ -40,6 +40,14 @@ const settingsBody = z
     textMaxLength: z.number().int().min(1).max(100_000),
     deletionNoticeDays: z.number().int().min(1).max(365),
     copyFlagScanThreshold: z.number().int().min(10),
+    photoMaxBytes: z.number().int().min(100_000).max(100 * 1024 * 1024),
+    videoMaxBytes: z.number().int().min(1_000_000).max(2 * 1024 * 1024 * 1024),
+    voiceMaxBytes: z.number().int().min(100_000).max(500 * 1024 * 1024),
+    videoMaxSeconds: z.number().int().min(5).max(3600),
+    voiceMaxSeconds: z.number().int().min(5).max(3600),
+    appLatestVersion: z.string().regex(/^\d+\.\d+\.\d+$/),
+    appMinVersion: z.string().regex(/^\d+\.\d+\.\d+$/),
+    appUpdateMessage: z.string().max(300),
   })
   .partial();
 
@@ -114,6 +122,27 @@ export function systemRoutes(ctx: AppContext): Router {
       if (!row) throw notFound('item_not_found', 'Item not found');
       await audit(ctx.db, actor(req), 'premium.update', String(id), body);
       res.json(row);
+    }),
+  );
+
+  // Uploads the item's file (raw body, up to 50 MB), e.g. a theme pack, font or music track.
+  r.post(
+    '/premium-items/:id/asset',
+    content,
+    express.raw({ type: () => true, limit: 50 * 1024 * 1024 }),
+    handle(async (req, res) => {
+      const id = idParam(req, 'id');
+      const data = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      if (data.length === 0) throw badRequest('empty_file', 'No file was sent');
+      const mime = (req.header('content-type') ?? 'application/octet-stream').split(';')[0].trim().toLowerCase();
+      if (!/^[a-z]+\/[a-z0-9.+-]+$/.test(mime)) throw badRequest('bad_type', 'Unknown file type');
+      const item = (await ctx.db.query('SELECT id FROM premium_item WHERE id = $1', [id])).rows[0];
+      if (!item) throw notFound('item_not_found', 'Item not found');
+      const key = `premium/${id}/${Date.now()}`;
+      await ctx.storage.putBuffer(key, data, mime);
+      await ctx.db.query('UPDATE premium_item SET asset_key = $2, asset_mime = $3, updated_at = now() WHERE id = $1', [id, key, mime]);
+      await audit(ctx.db, actor(req), 'premium.asset_upload', String(id), { bytes: data.length, mime });
+      res.json({ id, assetKey: key, bytes: data.length, mime });
     }),
   );
 

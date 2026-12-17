@@ -168,6 +168,7 @@ export function memoryRoutes(ctx: AppContext): Router {
     handle(async (req, res) => {
       const item = await ownedItem(idParam(req, 'id'), account(req).id);
       await ctx.db.query('DELETE FROM memory_item WHERE id = $1', [item.id]);
+      await ctx.storage.deletePrefix(`memories/${item.memory_id}/items/${item.id}/`);
       res.status(204).end();
     }),
   );

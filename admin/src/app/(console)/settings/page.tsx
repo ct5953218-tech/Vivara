@@ -13,7 +13,17 @@ interface Settings {
   textMaxLength: number;
   deletionNoticeDays: number;
   copyFlagScanThreshold: number;
+  photoMaxBytes: number;
+  videoMaxBytes: number;
+  voiceMaxBytes: number;
+  videoMaxSeconds: number;
+  voiceMaxSeconds: number;
+  appLatestVersion: string;
+  appMinVersion: string;
+  appUpdateMessage: string;
 }
+
+const MB = 1024 * 1024;
 
 export default function SettingsPage() {
   const [form, setForm] = useState<Record<string, string>>({});
@@ -30,6 +40,14 @@ export default function SettingsPage() {
       textMaxLength: String(s.textMaxLength),
       deletionNoticeDays: String(s.deletionNoticeDays),
       copyFlagScanThreshold: String(s.copyFlagScanThreshold),
+      photoMaxMb: String(s.photoMaxBytes / MB),
+      videoMaxMb: String(s.videoMaxBytes / MB),
+      voiceMaxMb: String(s.voiceMaxBytes / MB),
+      videoMaxMinutes: String(s.videoMaxSeconds / 60),
+      voiceMaxMinutes: String(s.voiceMaxSeconds / 60),
+      appLatestVersion: s.appLatestVersion,
+      appMinVersion: s.appMinVersion,
+      appUpdateMessage: s.appUpdateMessage,
     });
   }
 
@@ -51,6 +69,14 @@ export default function SettingsPage() {
         textMaxLength: Number(form.textMaxLength),
         deletionNoticeDays: Number(form.deletionNoticeDays),
         copyFlagScanThreshold: Number(form.copyFlagScanThreshold),
+        photoMaxBytes: Math.round(Number(form.photoMaxMb) * MB),
+        videoMaxBytes: Math.round(Number(form.videoMaxMb) * MB),
+        voiceMaxBytes: Math.round(Number(form.voiceMaxMb) * MB),
+        videoMaxSeconds: Math.round(Number(form.videoMaxMinutes) * 60),
+        voiceMaxSeconds: Math.round(Number(form.voiceMaxMinutes) * 60),
+        appLatestVersion: form.appLatestVersion.trim(),
+        appMinVersion: form.appMinVersion.trim(),
+        appUpdateMessage: form.appUpdateMessage,
       };
       fill(await api<Settings>('/settings', { method: 'PATCH', body }));
       setOk('Settings saved. They apply immediately.');
@@ -82,6 +108,20 @@ export default function SettingsPage() {
           {field('activationLockMinutes', 'Activation lock length (minutes)', undefined, 'number')}
           {field('deletionNoticeDays', 'Deletion notice for viewers (days)', undefined, 'number')}
           {field('copyFlagScanThreshold', 'Scans before a code is flagged', undefined, 'number')}
+        </div>
+        <h2>Media limits</h2>
+        <div className="grid">
+          {field('photoMaxMb', 'Largest photo (MB)', undefined, 'number')}
+          {field('videoMaxMb', 'Largest video (MB)', 'Checked after the phone compresses to 720p', 'number')}
+          {field('videoMaxMinutes', 'Longest video (minutes)', undefined, 'number')}
+          {field('voiceMaxMb', 'Largest voice note (MB)', undefined, 'number')}
+          {field('voiceMaxMinutes', 'Longest voice note (minutes)', undefined, 'number')}
+        </div>
+        <h2>App updates</h2>
+        <div className="grid">
+          {field('appLatestVersion', 'Latest app version', 'Older apps are offered the update, e.g. 0.4.0')}
+          {field('appMinVersion', 'Minimum app version', 'Older apps must update before they can be used')}
+          {field('appUpdateMessage', 'Update message', 'Shown in the app with the update prompt')}
         </div>
         <button type="submit" style={{ alignSelf: 'flex-start' }}>
           Save settings

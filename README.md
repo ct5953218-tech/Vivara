@@ -8,8 +8,8 @@ Everything runs on a private network with no internet.
 
 | Folder | What it holds | Status |
 | --- | --- | --- |
-| `server/` | API server: Node.js, TypeScript, Express, PostgreSQL | Milestone 1 done |
-| `admin/` | Admin console: Next.js | Milestone 3 done |
+| `server/` | API server: Node.js, TypeScript, Express, PostgreSQL | Milestones 1, 3 and 4 done |
+| `admin/` | Admin console: Next.js | Milestones 3 and 4 done |
 | `android/` | Android app: Kotlin, Jetpack Compose | Milestone 2 written, first build pending |
 | `deploy/` | Docker Compose, offline install bundle | Started; completed in milestone 5 |
 | `docs/` | Technical notes for developers | Ongoing |
@@ -21,7 +21,7 @@ The full design is in the **Vivara Software Development Document** (shared separ
 1. **Server core** — done: mock CID sign-in, signed gift codes, batches, activation, memories, reveal, time-locks, sharing, access requests, events, support tools.
 2. **Android app** — written (sign-in, scan, activate, memories, sharing, requests, My QR); first build in Android Studio pending.
 3. **Admin console** — done: staff accounts with authenticator sign-in and roles, batches, gifts, accounts, reports, premium content, staff, audit log, settings.
-4. Live features: media uploads, push server and background service, workers, export, premium store.
+4. **Live features** — server done: chunked media uploads with ffmpeg processing (photo 2,500 px, video 720p, voice AAC), expiring media links, worker (scheduled reveals, unlock notices, final deletion, cleanup), export ZIP, WebSocket push server, premium store with mock payment, app version check. Android parts: see below.
 5. Operations: offline bundle, backups, monitoring, load tests.
 6. Pilot readiness.
 

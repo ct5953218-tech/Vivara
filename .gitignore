@@ -17,3 +17,4 @@ android/local.properties
 .next/
 next-env.d.ts
 *.tsbuildinfo
+server/data/

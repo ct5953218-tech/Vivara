@@ -27,7 +27,7 @@ async function forward(req: NextRequest, context: Context): Promise<Response> {
     upstream = await fetch(target, {
       method: req.method,
       headers,
-      body: req.method === 'GET' || req.method === 'HEAD' ? undefined : await req.text(),
+      body: req.method === 'GET' || req.method === 'HEAD' ? undefined : await req.arrayBuffer(),
       cache: 'no-store',
     });
   } catch {

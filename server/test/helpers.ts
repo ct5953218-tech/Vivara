@@ -1,6 +1,11 @@
 // Builds a fresh database and app for each test file, with a clock tests can move.
 
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import request from 'supertest';
+import { createStorage, type Storage } from '../src/lib/storage.js';
+import type { WorkerContext } from '../src/worker/jobs.js';
 import { createApp } from '../src/app.js';
 import type { Config } from '../src/config.js';
 import { migrate } from '../src/db/migrate.js';
@@ -25,12 +30,18 @@ export const testConfig: Config = {
   codeKeys: [{ version: 'A', secret: 'test-code-signing-key-0123456789abcdef' }],
   identityProvider: 'mock',
   staffSessionTtlSeconds: 3600 * 12,
+  storage: { driver: 'fs', dir: '' },
+  workDir: '',
+  pushPort: 0,
 };
 
 export interface TestEnv {
   db: Db;
   app: ReturnType<typeof createApp>;
   clock: { now: Date; advanceMinutes(m: number): void; set(iso: string): void };
+  storage: Storage;
+  /** What the worker sees: same database, storage and clock as the app. */
+  worker: WorkerContext;
   close(): Promise<void>;
   /** Staff created by the helpers: username -> authenticator secret and cached session. */
   staff: Map<string, { secret?: string; token?: string; expiresAt?: number; lastCounterTime?: number }>;
@@ -50,8 +61,13 @@ export async function setupTestEnv(): Promise<TestEnv> {
     },
   };
   const identity = new MockIdentityProvider(async (cid) => isValidCid(cid, (await getSettings(db)).cidLengths));
-  const app = createApp({ config: testConfig, db, identity, payment: new MockPaymentProvider(), now: () => clock.now });
-  return { db, app, clock, close: () => db.end(), staff: new Map() };
+  const root = mkdtempSync(join(tmpdir(), 'vivara-test-'));
+  const config: Config = { ...testConfig, storage: { driver: 'fs', dir: join(root, 'storage') }, workDir: join(root, 'work') };
+  const storage = createStorage(config.storage);
+  await storage.ensureReady();
+  const now = () => clock.now;
+  const app = createApp({ config, db, identity, payment: new MockPaymentProvider(), storage, now });
+  return { db, app, clock, storage, worker: { config, db, storage, now }, close: () => db.end(), staff: new Map() };
 }
 
 /** Signs a staff member in, setting up the authenticator the first time. */

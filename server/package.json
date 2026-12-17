@@ -1,6 +1,6 @@
 {
   "name": "@vivara/server",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Vivara API server: accounts by CID, signed gift codes, activation, memories and sharing.",
   "type": "module",
@@ -11,6 +11,10 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.build.json && cp -r src/db/migrations dist/db/",
     "start": "node dist/index.js",
+    "start:worker": "node dist/worker/index.js",
+    "start:push": "node dist/push.js",
+    "dev:worker": "tsx watch src/worker/index.ts",
+    "dev:push": "tsx watch src/push.ts",
     "migrate": "node dist/db/migrate-cli.js",
     "migrate:dev": "tsx src/db/migrate-cli.ts",
     "staff:create": "node dist/cli/create-staff.js",
@@ -19,8 +23,11 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1192.0",
     "express": "^4.22.3",
     "pg": "^8.23.1",
+    "ws": "^8.23.3",
+    "yazl": "^3.3.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -28,9 +35,13 @@
     "@types/node": "^22.20.8",
     "@types/pg": "^8.23.1",
     "@types/supertest": "^7.2.1",
+    "@types/ws": "^8.18.2",
+    "@types/yauzl": "^3.4.0",
+    "@types/yazl": "^3.3.1",
     "supertest": "^7.3.2",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "yauzl": "^3.4.0"
   }
 }

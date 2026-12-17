@@ -51,6 +51,23 @@ export default function ContentPage() {
     }
   }
 
+  async function uploadFile(item: Item, file: File) {
+    setError(null);
+    if (file.size > 50 * 1024 * 1024) return setError('Files can be at most 50 MB.');
+    try {
+      const res = await fetch(`/api/admin/premium-items/${item.id}/asset`, {
+        method: 'POST',
+        headers: { 'content-type': file.type || 'application/octet-stream' },
+        body: file,
+      });
+      if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: { message?: string } } | null)?.error?.message ?? 'Upload failed');
+      setOk(`File for ${item.name} uploaded.`);
+      await load();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
   async function update(item: Item, change: Partial<Item>, message: string) {
     try {
       await api(`/premium-items/${item.id}`, { method: 'PATCH', body: change });
@@ -65,7 +82,7 @@ export default function ContentPage() {
     <RoleGate roles={['content']}>
       <PageHead
         title="Premium content"
-        intro="Themes, fonts, effects, music and storage offered in the app's store. Files are uploaded once media storage arrives (milestone 4); prices are placeholders until pricing is decided."
+        intro="Themes, fonts, effects, music and storage offered in the app's store. Upload each item's file (theme pack, font, music, up to 50 MB) before putting it in the store. Prices are placeholders until pricing is decided."
       />
       <Notice kind="error">{error}</Notice>
       <Notice kind="ok">{ok}</Notice>
@@ -130,7 +147,21 @@ export default function ContentPage() {
                     {i.price.toLocaleString('en')}
                   </button>
                 </td>
-                <td className="muted">{i.asset_key ?? 'not uploaded'}</td>
+                <td>
+                  <span className={i.asset_key ? 'badge good' : 'muted'}>{i.asset_key ? 'uploaded' : 'not uploaded'}</span>
+                  <label className="link" style={{ display: 'block', cursor: 'pointer' }}>
+                    {i.asset_key ? 'Replace file' : 'Upload file'}
+                    <input
+                      type="file"
+                      style={{ display: 'none' }}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) uploadFile(i, f);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                </td>
                 <td>
                   <span className={`badge ${i.active ? 'good' : ''}`}>{i.active ? 'in store' : 'draft'}</span>
                 </td>

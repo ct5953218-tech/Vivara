@@ -9,6 +9,14 @@ export interface Settings {
   textMaxLength: number;
   deletionNoticeDays: number;
   copyFlagScanThreshold: number;
+  photoMaxBytes: number;
+  videoMaxBytes: number;
+  voiceMaxBytes: number;
+  videoMaxSeconds: number;
+  voiceMaxSeconds: number;
+  appLatestVersion: string;
+  appMinVersion: string;
+  appUpdateMessage: string;
 }
 
 const keys: Record<string, keyof Settings> = {
@@ -20,6 +28,14 @@ const keys: Record<string, keyof Settings> = {
   text_max_length: 'textMaxLength',
   deletion_notice_days: 'deletionNoticeDays',
   copy_flag_scan_threshold: 'copyFlagScanThreshold',
+  photo_max_bytes: 'photoMaxBytes',
+  video_max_bytes: 'videoMaxBytes',
+  voice_max_bytes: 'voiceMaxBytes',
+  video_max_seconds: 'videoMaxSeconds',
+  voice_max_seconds: 'voiceMaxSeconds',
+  app_latest_version: 'appLatestVersion',
+  app_min_version: 'appMinVersion',
+  app_update_message: 'appUpdateMessage',
 };
 
 /** Admin-editable settings, read fresh so a change applies at once. */

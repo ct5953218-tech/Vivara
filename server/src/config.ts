@@ -25,6 +25,29 @@ export interface Config {
   identityProvider: 'mock';
   /** Staff (admin console) session lifetime in seconds. */
   staffSessionTtlSeconds: number;
+  storage: StorageConfig;
+  /** Scratch space for media processing and exports. */
+  workDir: string;
+  /** Port of the push server process. */
+  pushPort: number;
+}
+
+export type StorageConfig =
+  | { driver: 'fs'; dir: string }
+  | { driver: 's3'; endpoint: string; region: string; bucket: string; accessKey: string; secretKey: string };
+
+function loadStorage(): StorageConfig {
+  if ((process.env.STORAGE_DRIVER ?? 'fs') === 's3') {
+    return {
+      driver: 's3',
+      endpoint: required('S3_ENDPOINT'),
+      region: process.env.S3_REGION ?? 'us-east-1',
+      bucket: required('S3_BUCKET'),
+      accessKey: required('S3_ACCESS_KEY'),
+      secretKey: required('S3_SECRET_KEY'),
+    };
+  }
+  return { driver: 'fs', dir: process.env.STORAGE_DIR ?? './data/storage' };
 }
 
 function required(name: string, fallbackForDev?: string): string {
@@ -58,5 +81,8 @@ export function loadConfig(): Config {
     codeKeys: parseCodeKeys(required('CODE_KEYS', 'A:dev-code-signing-key-change-me-0123456789')),
     identityProvider: 'mock',
     staffSessionTtlSeconds: Number(process.env.STAFF_SESSION_TTL_SECONDS ?? 60 * 60 * 12),
+    storage: loadStorage(),
+    workDir: process.env.WORK_DIR ?? './data/work',
+    pushPort: Number(process.env.PUSH_PORT ?? 3001),
   };
 }
