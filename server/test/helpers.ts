@@ -9,8 +9,11 @@ import { isValidCid } from '../src/lib/cid.js';
 import { getSettings } from '../src/lib/settings.js';
 import { MockIdentityProvider } from '../src/modules/identity/index.js';
 import { MockPaymentProvider } from '../src/modules/payment/index.js';
+import { totpCode } from '../src/lib/totp.js';
+import type { Role } from '../src/routes/admin/common.js';
+import { createStaff } from '../src/services/staff.js';
 
-export const ADMIN_TOKEN = 'test-admin-token';
+export const STAFF_PASSWORD = 'test-staff-password-123';
 
 export const testConfig: Config = {
   port: 0,
@@ -21,7 +24,7 @@ export const testConfig: Config = {
   exportKey: 'test-export-key-0123456789abcdef',
   codeKeys: [{ version: 'A', secret: 'test-code-signing-key-0123456789abcdef' }],
   identityProvider: 'mock',
-  adminBootstrapToken: ADMIN_TOKEN,
+  staffSessionTtlSeconds: 3600 * 12,
 };
 
 export interface TestEnv {
@@ -29,6 +32,8 @@ export interface TestEnv {
   app: ReturnType<typeof createApp>;
   clock: { now: Date; advanceMinutes(m: number): void; set(iso: string): void };
   close(): Promise<void>;
+  /** Staff created by the helpers: username -> authenticator secret and cached session. */
+  staff: Map<string, { secret?: string; token?: string; expiresAt?: number; lastCounterTime?: number }>;
 }
 
 export async function setupTestEnv(): Promise<TestEnv> {
@@ -46,17 +51,60 @@ export async function setupTestEnv(): Promise<TestEnv> {
   };
   const identity = new MockIdentityProvider(async (cid) => isValidCid(cid, (await getSettings(db)).cidLengths));
   const app = createApp({ config: testConfig, db, identity, payment: new MockPaymentProvider(), now: () => clock.now });
-  return { db, app, clock, close: () => db.end() };
+  return { db, app, clock, close: () => db.end(), staff: new Map() };
 }
 
-export function admin(env: TestEnv) {
-  const auth = { Authorization: `Bearer ${ADMIN_TOKEN}` };
+/** Signs a staff member in, setting up the authenticator the first time. */
+export async function staffSignIn(env: TestEnv, username: string): Promise<string> {
+  const entry = env.staff.get(username) ?? {};
+  env.staff.set(username, entry);
+  const login = await request(env.app).post('/admin/v1/auth/login').send({ username, password: STAFF_PASSWORD });
+  if (login.body.setupRequired) {
+    const setup = await request(env.app).post('/admin/v1/auth/totp/setup').send({ setupToken: login.body.setupToken });
+    entry.secret = setup.body.secret as string;
+    const confirm = await request(env.app)
+      .post('/admin/v1/auth/totp/confirm')
+      .send({ setupToken: login.body.setupToken, code: totpCode(entry.secret, env.clock.now) });
+    if (confirm.status !== 200) throw new Error(`totp confirm failed: ${JSON.stringify(confirm.body)}`);
+    return confirm.body.token as string;
+  }
+  // The same code cannot be used twice: wait for the next 30-second step if needed.
+  if (entry.lastCounterTime !== undefined && Math.floor(env.clock.now.getTime() / 30000) <= entry.lastCounterTime) {
+    env.clock.advanceMinutes(1);
+  }
+  const res = await request(env.app)
+    .post('/admin/v1/auth/login')
+    .send({ username, password: STAFF_PASSWORD, code: totpCode(entry.secret!, env.clock.now) });
+  if (res.status !== 200) throw new Error(`staff login failed: ${JSON.stringify(res.body)}`);
+  entry.lastCounterTime = Math.floor(env.clock.now.getTime() / 30000);
+  return res.body.token as string;
+}
+
+export async function makeStaff(env: TestEnv, username: string, roles: Role[]): Promise<void> {
+  await createStaff(env.db, { username, password: STAFF_PASSWORD, roles });
+  env.staff.set(username, {});
+}
+
+/** Admin API helpers as a signed-in staff member (default: an admin). */
+export function staffApi(env: TestEnv, username = 'test-admin', roles: Role[] = ['admin']) {
+  async function token(): Promise<string> {
+    if (!env.staff.has(username)) await makeStaff(env, username, roles);
+    const entry = env.staff.get(username)!;
+    if (!entry.token || !entry.expiresAt || entry.expiresAt - 60_000 < env.clock.now.getTime()) {
+      entry.token = await staffSignIn(env, username);
+      entry.expiresAt = env.clock.now.getTime() + 12 * 3600 * 1000;
+    }
+    return entry.token;
+  }
+  const auth = async () => ({ Authorization: `Bearer ${await token()}` });
   return {
-    get: (path: string) => request(env.app).get(path).set(auth),
-    post: (path: string, body?: object) => request(env.app).post(path).set(auth).send(body ?? {}),
-    patch: (path: string, body: object) => request(env.app).patch(path).set(auth).send(body),
+    get: async (path: string) => request(env.app).get(path).set(await auth()),
+    post: async (path: string, body?: object) => request(env.app).post(path).set(await auth()).send(body ?? {}),
+    patch: async (path: string, body: object) => request(env.app).patch(path).set(await auth()).send(body),
   };
 }
+
+export const admin = (env: TestEnv) => staffApi(env);
 
 export async function signIn(env: TestEnv, cid: string, displayName: string) {
   const res = await request(env.app)

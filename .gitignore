@@ -12,3 +12,8 @@ android/.gradle/
 android/local.properties
 *.keystore
 *.jks
+
+# Next.js
+.next/
+next-env.d.ts
+*.tsbuildinfo

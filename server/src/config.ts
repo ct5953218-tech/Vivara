@@ -23,8 +23,8 @@ export interface Config {
   codeKeys: CodeKey[];
   /** Identity module: "mock" until the real CID source is chosen. */
   identityProvider: 'mock';
-  /** Bootstrap token for the admin API until staff accounts arrive (milestone 3). */
-  adminBootstrapToken: string;
+  /** Staff (admin console) session lifetime in seconds. */
+  staffSessionTtlSeconds: number;
 }
 
 function required(name: string, fallbackForDev?: string): string {
@@ -57,6 +57,6 @@ export function loadConfig(): Config {
     exportKey: required('EXPORT_KEY', 'dev-export-key-change-me-0123456789ab'),
     codeKeys: parseCodeKeys(required('CODE_KEYS', 'A:dev-code-signing-key-change-me-0123456789')),
     identityProvider: 'mock',
-    adminBootstrapToken: required('ADMIN_BOOTSTRAP_TOKEN', 'dev-admin-token'),
+    staffSessionTtlSeconds: Number(process.env.STAFF_SESSION_TTL_SECONDS ?? 60 * 60 * 12),
   };
 }

@@ -1,5 +1,7 @@
-# Vivara services for one Linux server (milestone 1: database and API).
-# MinIO, workers, push server, admin console and reverse proxy are added in later milestones.
+# Vivara services for one Linux server (milestone 3: database, API, admin console).
+# MinIO, workers, push server and reverse proxy are added in later milestones.
+# First admin after the first start:
+#   docker compose exec api npm run staff:create -- --username <name> --roles admin
 
 services:
   postgres:
@@ -32,9 +34,20 @@ services:
       ACTIVATION_PEPPER: ${ACTIVATION_PEPPER}
       EXPORT_KEY: ${EXPORT_KEY}
       CODE_KEYS: ${CODE_KEYS}
-      ADMIN_BOOTSTRAP_TOKEN: ${ADMIN_BOOTSTRAP_TOKEN}
     ports:
       - "3000:3000"
+
+  admin:
+    image: vivara/admin:${VIVARA_VERSION:-latest}
+    build: ../admin
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      VIVARA_API_URL: http://api:3000
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    ports:
+      - "3100:3100"
 
 volumes:
   postgres-data:

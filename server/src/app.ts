@@ -3,7 +3,7 @@ import type { AppContext } from './context.js';
 import { errorHandler } from './http.js';
 import { notFound } from './lib/errors.js';
 import { accountRoutes } from './routes/account.js';
-import { adminRoutes } from './routes/admin.js';
+import { adminRoutes } from './routes/admin/index.js';
 import { giftRoutes } from './routes/gifts.js';
 import { memoryRoutes } from './routes/memories.js';
 

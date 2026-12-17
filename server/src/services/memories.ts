@@ -29,6 +29,7 @@ export interface ItemRow {
   processing_state: string;
   unlock_on: string | null;
   sealed: boolean;
+  hidden: boolean;
   position: number;
   created_at: Date;
 }
@@ -92,6 +93,7 @@ function itemForOwner(item: ItemRow, today: string) {
     unlockOn: item.unlock_on,
     locked: isLocked(item.unlock_on, today),
     sealed: item.sealed,
+    hidden: item.hidden,
     createdAt: item.created_at,
   };
 }
@@ -141,6 +143,7 @@ export async function presentMemory(db: Queryable, memory: MemoryRow, role: Role
     ...base,
     revealedAt: memory.revealed_at,
     deleteAfter: memory.delete_after,
-    items: items.map((i) => itemForViewer(i, today, base.ownerName)),
+    // Items hidden by a moderator are not shown to viewers.
+    items: items.filter((i) => !i.hidden).map((i) => itemForViewer(i, today, base.ownerName)),
   };
 }

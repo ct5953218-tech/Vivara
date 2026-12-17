@@ -40,6 +40,7 @@ const updateItemBody = z.object({
 
 const shareBody = z.object({ cid: z.string().min(1).max(40) });
 const decideBody = z.object({ action: z.enum(['approve', 'decline', 'block']) });
+const reportBody = z.object({ itemId: z.number().int().positive().optional(), reason: z.string().trim().min(3).max(1000) });
 
 function assertNotDeleting(memory: MemoryRow): void {
   if (memory.state === 'deleting') throw conflict('memory_deleting', 'This memory is being deleted');
@@ -318,6 +319,32 @@ export function memoryRoutes(ctx: AppContext): Router {
         }
       });
       res.json({ id: request.id, status });
+    }),
+  );
+
+  // ---- Reports (anyone who can see the memory) ----
+
+  r.post(
+    '/memories/:id/reports',
+    rateLimit('report', 10, 60_000, ctx.now),
+    handle(async (req, res) => {
+      const me = account(req);
+      const body = parseBody(reportBody, req.body);
+      const memory = await loadMemory(ctx.db, idParam(req, 'id'));
+      if ((await roleOf(ctx.db, memory, me.id)) === 'none') throw forbidden('not_shared', 'This memory is private');
+      if (body.itemId) {
+        const item = await ctx.db.query('SELECT 1 FROM memory_item WHERE id = $1 AND memory_id = $2', [body.itemId, memory.id]);
+        if (!item.rowCount) throw notFound('item_not_found', 'Item not found');
+      }
+      const row = (
+        await ctx.db.query('INSERT INTO report (memory_id, item_id, reporter_id, reason) VALUES ($1, $2, $3, $4) RETURNING id', [
+          memory.id,
+          body.itemId ?? null,
+          me.id,
+          body.reason,
+        ])
+      ).rows[0];
+      res.status(201).json({ id: row.id, status: 'open' });
     }),
   );
 

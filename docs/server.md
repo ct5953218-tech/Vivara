@@ -1,4 +1,4 @@
-# Server (milestone 1)
+# Server (milestones 1 and 3)
 
 ## Structure
 
@@ -52,19 +52,31 @@ Errors: `{"error": {"code": "activation_code_wrong", "message": "...", ...detail
 
 ## Admin API (`/admin/v1`)
 
-Protected by `ADMIN_BOOTSTRAP_TOKEN` until staff accounts and roles arrive in milestone 3. Every
-action is written to `audit_log`.
+Used by the admin console. Staff sign in with a password plus an authenticator code (TOTP); the
+first sign-in sets the authenticator up. Staff tokens are signed with a different key from app
+tokens, so one can never stand in for the other. Every change is written to `audit_log`.
 
-| Method and path | Purpose |
-| --- | --- |
-| `GET/POST /products` | Product types and themes |
-| `POST /batches` · `GET /batches` | Create a batch of signed codes · list batches |
-| `GET /batches/:id/export.csv` | One-time CSV for printing (gift code, printed form, activation code) |
-| `POST /batches/:id/printed` · `POST /batches/:id/cancel` | Put on sale · cancel a lost batch |
-| `GET /gifts/:code` | Support lookup |
-| `POST /gifts/:code/reset` | Returned gift: delete memory, back in stock, new activation code |
-| `POST /gifts/:code/replace-activation` | Lost activation card |
-| `GET/PATCH /settings` | CID lengths, unlock time zone, limits |
+| Method and path | Role | Purpose |
+| --- | --- | --- |
+| `POST /auth/login` | — | `{username, password, code?}` → `setupRequired` + `setupToken`, `codeRequired`, or a session |
+| `POST /auth/totp/setup` · `POST /auth/totp/confirm` | — | Authenticator secret (QR) · confirm with a code → session |
+| `GET /auth/me` · `POST /auth/logout` · `POST /auth/password` | any | Own account, sign out, change password |
+| `GET /dashboard` | any | Counts for the dashboard |
+| `GET /products` · `POST /products` · `PATCH /products/:id` | any · production | Products and themes |
+| `GET/POST /batches` · `GET /batches/:id/export.csv` · `POST /batches/:id/printed` · `POST /batches/:id/cancel` | production | Batches and one-time print file |
+| `GET /gifts/flagged` · `GET /gifts/:code` | support, production | Possibly copied codes · gift lookup |
+| `POST /gifts/:code/reset` · `/replace-activation` · `/clear-lock` | support | Returned gift, lost card, early unlock |
+| `GET /accounts/:cid` · `POST /accounts/:cid/sign-out` | support (lookup also moderator) | Account, devices, memories |
+| `POST /accounts/:cid/suspend` · `/unsuspend` | support, moderator | With a written reason |
+| `POST /memories/:id/open` | support, moderator | Private content, needs a reason; logged |
+| `GET /reports` · `POST /reports/:id/resolve` · `POST /items/:id/unhide` | moderator | Hide item, suspend owner, dismiss |
+| `GET/POST /premium-items` · `PATCH /premium-items/:id` | content | Store items (files arrive in milestone 4) |
+| `GET/POST /staff` · `PATCH /staff/:id` · `POST /staff/:id/reset` | admin | Staff, roles, temporary passwords |
+| `GET /audit` | admin | Audit log with search |
+| `GET/PATCH /settings` | admin | CID lengths, unlock time zone, limits |
+
+Staff accounts lock for 15 minutes after 5 failed sign-ins; a used authenticator code cannot be
+reused. The first admin is created with `npm run staff:create -- --username <name> --roles admin`.
 
 ## Rules implemented
 
@@ -73,10 +85,12 @@ action is written to `audit_log`.
 - Unlock dates are calendar dates in the `unlock_time_zone` setting, judged by the server clock.
 - A reveal date that has passed is applied on the next access (the worker takes over in milestone 4).
 - After reveal, time-locked items are sealed; new locked items added after reveal are sealed at once.
+- Anyone who can see a memory can report it (`POST /api/v1/memories/:id/reports`); items hidden by a
+  moderator disappear for viewers and show as hidden to the owner; suspended accounts cannot sign in.
 
-## Not yet in milestone 1
+## Not yet built
 
 Media uploads and MinIO, push server and background delivery, workers (scheduled reveal, unlock
-notifications, final deletion after the notice period), export ZIP, premium store, staff accounts.
+notifications, final deletion after the notice period), export ZIP, the premium store in the app.
 The Docker image build is written but was not run in the development workspace (no access to Docker
 Hub there); build it once outside the network.

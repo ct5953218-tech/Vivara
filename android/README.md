@@ -36,21 +36,13 @@ update check.
 
 ## Trying the full flow
 
-Create test gifts with the admin API (replace the token with your `ADMIN_BOOTSTRAP_TOKEN`,
-`dev-admin-token` in development):
+Create test gifts in the admin console (`../admin`): sign in as an admin, open
+**Products & batches**, add a product, create a batch of a few gifts, download its **Print file**
+(a CSV with each gift code and activation code), then **Mark printed** to put the gifts on sale.
 
-```bash
-curl -X POST localhost:3000/admin/v1/products -H 'Authorization: Bearer dev-admin-token' \
-  -H 'Content-Type: application/json' -d '{"name":"Acrylic keychain","theme":"Love"}'
-curl -X POST localhost:3000/admin/v1/batches -H 'Authorization: Bearer dev-admin-token' \
-  -H 'Content-Type: application/json' -d '{"productId":1,"quantity":5}'
-curl localhost:3000/admin/v1/batches/1/export.csv -H 'Authorization: Bearer dev-admin-token'
-curl -X POST localhost:3000/admin/v1/batches/1/printed -H 'Authorization: Bearer dev-admin-token'
-```
-
-The CSV lists each gift code and its activation code. Type a gift code on the scan screen (or
-turn it into a QR with any QR generator to test the camera), then enter its activation code.
-Sign in on a second emulator or phone with another CID to test sharing.
+Type a gift code on the app's scan screen (or turn it into a QR with any QR generator to test the
+camera), then enter its activation code. Sign in on a second emulator or phone with another CID
+to test sharing.
 
 ## Notes
 

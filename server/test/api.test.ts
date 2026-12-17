@@ -108,7 +108,7 @@ describe('gift codes and activation', () => {
     expect((await a.get(`/admin/v1/batches/${batch.body.id}/export.csv`)).status).toBe(409);
   });
 
-  it('requires the admin token', async () => {
+  it('requires staff sign-in for the admin API', async () => {
     expect((await request(env.app).get('/admin/v1/products')).status).toBe(401);
   });
 });

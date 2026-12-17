@@ -10,25 +10,39 @@ export interface SessionClaims {
 
 const b64 = (buf: Buffer) => buf.toString('base64url');
 
-export function signSession(claims: SessionClaims, secret: string): string {
+/** Signs any claims object that carries an expiry (exp, seconds since epoch). */
+export function signToken<T extends { exp: number }>(claims: T, secret: string): string {
   const payload = b64(Buffer.from(JSON.stringify(claims)));
   const sig = b64(createHmac('sha256', secret).update(payload).digest());
   return `${payload}.${sig}`;
 }
 
-export function verifySession(token: string, secret: string, nowSeconds = Math.floor(Date.now() / 1000)): SessionClaims | null {
+export function verifyToken<T extends { exp: number }>(token: string, secret: string, nowSeconds: number): T | null {
   const [payload, sig] = token.split('.');
   if (!payload || !sig) return null;
   const expected = createHmac('sha256', secret).update(payload).digest();
   const given = Buffer.from(sig, 'base64url');
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
   try {
-    const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as SessionClaims;
+    const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as T;
     if (typeof claims.exp !== 'number' || claims.exp < nowSeconds) return null;
     return claims;
   } catch {
     return null;
   }
+}
+
+// App sessions and staff tokens use different keys derived from the same secret,
+// so one can never be used as the other.
+const appKey = (secret: string) => `${secret}:app`;
+export const staffKey = (secret: string) => `${secret}:staff`;
+
+export function signSession(claims: SessionClaims, secret: string): string {
+  return signToken(claims, appKey(secret));
+}
+
+export function verifySession(token: string, secret: string, nowSeconds = Math.floor(Date.now() / 1000)): SessionClaims | null {
+  return verifyToken<SessionClaims>(token, appKey(secret), nowSeconds);
 }
 
 function key32(secret: string): Buffer {
