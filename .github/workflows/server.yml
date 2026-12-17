@@ -1,0 +1,79 @@
+name: Server and admin console
+
+on:
+  push:
+    paths: ["server/**", "admin/**", "deploy/**", ".github/workflows/server.yml"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: vivara
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: vivara_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U vivara" --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+        env:
+          TEST_DATABASE_URL: postgres://vivara@localhost:5432/vivara_test
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high
+
+  admin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: admin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: admin/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx next build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+      - run: npm audit --omit=dev --audit-level=high
+
+  scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shell scripts
+        run: shellcheck -x -S warning deploy/scripts/*.sh deploy/bundle/*.sh
+      - name: Docker images build
+        run: |
+          docker build -t vivara/server:ci server
+          docker build -t vivara/admin:ci admin
+      - name: Compose file
+        run: |
+          cp deploy/.env.example deploy/.env
+          docker compose -f deploy/docker-compose.yml --profile monitoring config -q
+      - name: Monitoring config
+        run: |
+          docker run --rm -v "$PWD/deploy/monitoring:/m" --entrypoint promtool prom/prometheus:v2.54.1 check rules /m/alerts.yml
