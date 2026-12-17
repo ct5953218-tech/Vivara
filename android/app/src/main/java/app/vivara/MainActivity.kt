@@ -1,8 +1,17 @@
 package app.vivara
 
+import android.Manifest
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import app.vivara.push.PushService
+import app.vivara.ui.screens.StoreScreen
+import app.vivara.ui.screens.UpdatePrompt
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.navigation.NavHostController
@@ -34,6 +43,7 @@ private object Routes {
     const val REQUESTS = "requests/{id}"
     const val MY_QR = "my_qr"
     const val SETTINGS = "settings"
+    const val STORE = "store"
 
     fun gift(code: String) = "gift/$code"
     fun memory(id: Long) = "memory/$id"
@@ -44,30 +54,67 @@ private object Routes {
 private const val SCANNED_CID = "scanned_cid"
 
 class MainActivity : ComponentActivity() {
+    /** A memory to open, from a tapped notification. */
+    private val openMemory = mutableStateOf<Long?>(null)
+
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as VivaraApp
+        readIntent(intent)
         setContent {
             VivaraTheme {
                 val nav = rememberNavController()
-                VivaraNavHost(nav, app)
+                VivaraNavHost(nav, app, onSignedIn = ::startBackground)
+                UpdatePrompt(app.api)
+                val target = openMemory.value
+                LaunchedEffect(target) {
+                    if (target != null && app.store.isSignedIn) {
+                        nav.navigate(Routes.memory(target))
+                        openMemory.value = null
+                    }
+                }
             }
         }
+        if (app.store.isSignedIn) startBackground()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        readIntent(intent)
+    }
+
+    private fun readIntent(intent: Intent?) {
+        val id = intent?.getLongExtra(EXTRA_MEMORY_ID, -1L) ?: -1L
+        if (id > 0) openMemory.value = id
+    }
+
+    /** Asks once for notification permission (Android 13+) and starts the push service. */
+    private fun startBackground() {
+        if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        PushService.start(this)
+    }
+
+    companion object {
+        const val EXTRA_MEMORY_ID = "memory_id"
     }
 }
 
 @androidx.compose.runtime.Composable
-private fun VivaraNavHost(nav: NavHostController, app: VivaraApp) {
+private fun VivaraNavHost(nav: NavHostController, app: VivaraApp, onSignedIn: () -> Unit) {
     val api = app.api
     val store = app.store
 
     fun toSignIn() {
+        PushService.stop(app)
         nav.navigate(Routes.SIGN_IN) { popUpTo(0) { inclusive = true } }
     }
 
     NavHost(navController = nav, startDestination = if (store.isSignedIn) Routes.HOME else Routes.SIGN_IN) {
         composable(Routes.SIGN_IN) {
             SignInScreen(api, store, onSignedIn = {
+                onSignedIn()
                 nav.navigate(Routes.HOME) { popUpTo(Routes.SIGN_IN) { inclusive = true } }
             })
         }
@@ -79,6 +126,7 @@ private fun VivaraNavHost(nav: NavHostController, app: VivaraApp) {
                 onOpenMemory = { id -> nav.navigate(Routes.memory(id)) },
                 onMyQr = { nav.navigate(Routes.MY_QR) },
                 onSettings = { nav.navigate(Routes.SETTINGS) },
+                onStore = { nav.navigate(Routes.STORE) },
                 onSignedOut = ::toSignIn,
             )
         }
@@ -108,6 +156,8 @@ private fun VivaraNavHost(nav: NavHostController, app: VivaraApp) {
                 onBack = { nav.popBackStack() },
                 onShare = { nav.navigate(Routes.share(id)) },
                 onRequests = { nav.navigate(Routes.requests(id)) },
+                uploads = app.uploads,
+                events = app.events,
             )
         }
         composable(Routes.SHARE, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
@@ -136,6 +186,9 @@ private fun VivaraNavHost(nav: NavHostController, app: VivaraApp) {
         }
         composable(Routes.MY_QR) {
             MyQrScreen(api = api, store = store, onBack = { nav.popBackStack() })
+        }
+        composable(Routes.STORE) {
+            StoreScreen(api = api, onBack = { nav.popBackStack() })
         }
         composable(Routes.SETTINGS) {
             SettingsScreen(api = api, store = store, onBack = { nav.popBackStack() }, onSignedOut = ::toSignIn)

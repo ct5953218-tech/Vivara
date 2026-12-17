@@ -13,11 +13,13 @@ android {
         applicationId = "app.vivara"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.4.0"
         // 10.0.2.2 is the development computer as seen from the Android emulator.
         // Change it in the app's sign-in screen, or here for a build that points at the real server.
         buildConfigField("String", "DEFAULT_SERVER_URL", "\"http://10.0.2.2:3000\"")
+        // Opened by the update prompt. Replace with your app store's link for Vivara.
+        buildConfigField("String", "APP_STORE_URL", "\"market://details?id=app.vivara\"")
     }
 
     buildTypes {
@@ -65,6 +67,14 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+
+    // Media: photo orientation, on-phone video compression to 720p, and playback.
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
+    implementation("androidx.media3:media3-transformer:1.4.1")
+    implementation("androidx.media3:media3-effect:1.4.1")
+    implementation("androidx.media3:media3-common:1.4.1")
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-ui:1.4.1")
 
     testImplementation("junit:junit:4.13.2")
 }

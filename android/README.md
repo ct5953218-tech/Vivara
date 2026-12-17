@@ -1,4 +1,4 @@
-# Vivara Android app (milestone 2)
+# Vivara Android app (milestones 2 and 4)
 
 Native Kotlin app with Jetpack Compose for Android 8.0 (API 26) and newer.
 
@@ -18,8 +18,25 @@ Native Kotlin app with Jetpack Compose for Android 8.0 (API 26) and newer.
 - Access requests: approve, decline, block
 - My QR, settings (name, server address, sign out, delete account)
 
-Later milestones add photos, videos and voice, the background notification service and the
-update check.
+Added in milestone 4:
+
+- Photos, videos and voice notes: pick from the gallery, take a photo or video, or record a voice
+  note (up to 5 minutes). Photos are shrunk to 2,500 px and videos compressed to 720p on the
+  phone (Media3 Transformer) before upload; each can have a caption and a lock date
+- Upload queue: 4 MB chunks, resumes after a lost connection, progress and retry per file;
+  the temporary file is deleted after upload
+- Viewing: photos (tap for full size), video and voice playback with ExoPlayer. Media is streamed
+  through 15-minute links and never saved on the phone
+- Background service: a quiet permanent notification keeps a WebSocket open to Vivara's own push
+  server (port 3001); new shares, reveals, unlocked messages, access requests, deletion notices and
+  finished exports appear as notifications and open the right memory. Restarts after reboot
+- Save a copy (ZIP) to the Downloads folder: owners any time, viewers during a deletion notice
+- Report a memory or an item to the moderators
+- Store: premium items with the mock payment
+- Update prompt from the server's version settings; a version below the minimum must update.
+  Set your app store's link in `APP_STORE_URL` in `app/build.gradle.kts`
+
+Permissions asked: camera (scanning, capture), microphone (voice notes), notifications (Android 13+).
 
 ## Build and run in Android Studio
 

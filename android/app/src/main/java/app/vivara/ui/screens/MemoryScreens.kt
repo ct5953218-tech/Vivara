@@ -33,6 +33,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import app.vivara.data.VivaraEvent
+import app.vivara.media.FullPhoto
+import app.vivara.media.PhotoView
+import app.vivara.media.PlayableView
+import app.vivara.media.UploadQueue
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import app.vivara.data.AccessRequest
 import app.vivara.data.Codes
 import app.vivara.data.Memory
@@ -58,8 +68,13 @@ fun MemoryScreen(
     onBack: () -> Unit,
     onShare: () -> Unit,
     onRequests: () -> Unit,
+    uploads: UploadQueue,
+    events: SharedFlow<VivaraEvent>,
 ) {
     var memory by remember { mutableStateOf<Memory?>(null) }
+    var reporting by remember { mutableStateOf<Long?>(null) } // -1 = the whole memory
+    var fullPhoto by remember { mutableStateOf<Long?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     var draft by remember { mutableStateOf<ItemDraft?>(null) }
@@ -70,6 +85,24 @@ fun MemoryScreen(
 
     LaunchedEffect(memoryId, reload) {
         safely({ error = it.userMessage() }) { memory = api.memory(memoryId) }
+    }
+    // Refresh when an upload reaches the server, and when the server says media is ready,
+    // an item unlocked or the memory was revealed.
+    LaunchedEffect(memoryId) {
+        uploads.finished.collect { id -> if (id == memoryId) reload++ }
+    }
+    LaunchedEffect(memoryId) {
+        events.collect { e ->
+            if (e.payload["memoryId"]?.jsonPrimitive?.longOrNull == memoryId) reload++
+        }
+    }
+    // While something is processing, check again every few seconds (in case push is offline).
+    val processing = memory?.items?.any { it.processingState == "processing" } == true
+    LaunchedEffect(processing, reload) {
+        if (processing) {
+            kotlinx.coroutines.delay(5000)
+            reload++
+        }
     }
 
     /** Runs a change, then reloads the memory. */
@@ -92,6 +125,9 @@ fun MemoryScreen(
                 TextButton(onClick = onShare) { Text("Share") }
                 TextButton(onClick = onRequests) { Text("Requests") }
             }
+            if (m != null && !isOwner) {
+                TextButton(onClick = { reporting = -1L }) { Text("Report") }
+            }
         },
     ) { padding ->
         LazyColumn(
@@ -100,6 +136,7 @@ fun MemoryScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item { ErrorText(error) }
+            notice?.let { item { Text(it, color = MaterialTheme.colorScheme.primary) } }
             if (m == null) {
                 if (error == null) item { CircularProgressIndicator() }
                 return@LazyColumn
@@ -112,6 +149,7 @@ fun MemoryScreen(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
+                item { ExportButton(api, memoryId, m.title) }
             }
 
             if (isOwner) {
@@ -153,6 +191,9 @@ fun MemoryScreen(
                             Text("Add a message")
                         }
                     }
+                    item { AddMediaRow(memoryId = memoryId, revealed = m.state == "revealed", uploads = uploads) }
+                    item { UploadsPanel(memoryId, uploads) }
+                    item { ExportButton(api, memoryId, m.title) }
                 }
             } else if (m.state == "preparing") {
                 item { Text(m.message ?: "This memory is being prepared.", style = MaterialTheme.typography.titleMedium) }
@@ -165,10 +206,13 @@ fun MemoryScreen(
             }
             items(m.items, key = { it.id }) { item ->
                 ItemCard(
+                    api = api,
                     item = item,
                     isOwner = isOwner && m.state != "deleting",
                     onEdit = { draft = ItemDraft(item.id, item.text.orEmpty(), item.unlockOn) },
                     onDelete = { act { api.deleteItem(item.id) } },
+                    onReport = if (isOwner) null else ({ reporting = item.id }),
+                    onOpenPhoto = { fullPhoto = item.id },
                 )
             }
         }
@@ -225,6 +269,25 @@ fun MemoryScreen(
         )
     }
 
+    reporting?.let { target ->
+        ReportDialog(
+            api = api,
+            memoryId = memoryId,
+            itemId = target.takeIf { it > 0 },
+            onDone = { message ->
+                reporting = null
+                notice = message
+            },
+            onDismiss = { reporting = null },
+        )
+    }
+
+    fullPhoto?.let { id ->
+        Dialog(onDismissRequest = { fullPhoto = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            FullPhoto(api, id, onClose = { fullPhoto = null })
+        }
+    }
+
     if (pickRevealDate) {
         FutureDatePickerDialog(
             onDismiss = { pickRevealDate = false },
@@ -233,16 +296,45 @@ fun MemoryScreen(
     }
 }
 
+private fun kindLabel(type: String) = when (type) {
+    "photo" -> "photo"
+    "video" -> "video"
+    "voice" -> "voice note"
+    else -> "message"
+}
+
 @Composable
-private fun ItemCard(item: MemoryItem, isOwner: Boolean, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun ItemCard(
+    api: VivaraApi,
+    item: MemoryItem,
+    isOwner: Boolean,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onReport: (() -> Unit)?,
+    onOpenPhoto: () -> Unit,
+) {
+    // A viewer before the unlock date gets only type, sender and date; the owner sees everything.
+    val lockedForViewer = item.locked && item.from != null
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (item.locked && item.text == null) {
-                // A viewer before the unlock date: only who and when.
-                Text("Locked message from ${item.from.orEmpty()}", style = MaterialTheme.typography.titleSmall)
+            if (item.hidden) {
+                Text("Hidden by Vivara's moderators. Your friends can't see this item.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            if (lockedForViewer) {
+                Text("Locked ${kindLabel(item.type)} from ${item.from.orEmpty()}", style = MaterialTheme.typography.titleSmall)
                 Text("Opens on ${item.unlockOn.orEmpty()}", style = MaterialTheme.typography.bodySmall)
             } else {
-                Text(item.text.orEmpty(), style = MaterialTheme.typography.bodyLarge)
+                when {
+                    item.type == "text" -> Unit
+                    item.processingState == "processing" -> Text("Processing ${kindLabel(item.type)}…", style = MaterialTheme.typography.bodyMedium)
+                    item.processingState == "failed" -> Text(
+                        "This ${kindLabel(item.type)} couldn't be used: ${item.failureReason ?: "unknown problem"}",
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    item.type == "photo" -> PhotoView(api, item, onOpenPhoto)
+                    else -> PlayableView(api, item)
+                }
+                if (!item.text.isNullOrBlank()) Text(item.text, style = MaterialTheme.typography.bodyLarge)
                 val unlockOn = item.unlockOn
                 if (unlockOn != null) {
                     val label = when {
@@ -255,9 +347,12 @@ private fun ItemCard(item: MemoryItem, isOwner: Boolean, onEdit: () -> Unit, onD
             }
             if (isOwner && !item.sealed) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = onEdit) { Text("Edit") }
+                    if (item.type == "text") TextButton(onClick = onEdit) { Text("Edit") }
                     TextButton(onClick = onDelete) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                 }
+            }
+            if (onReport != null && !lockedForViewer) {
+                TextButton(onClick = onReport) { Text("Report", style = MaterialTheme.typography.bodySmall) }
             }
         }
     }

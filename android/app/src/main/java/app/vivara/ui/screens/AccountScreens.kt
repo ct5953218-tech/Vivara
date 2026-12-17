@@ -48,6 +48,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun SignInScreen(api: VivaraApi, store: SessionStore, onSignedIn: () -> Unit) {
     var server by remember { mutableStateOf(store.serverUrl) }
+    var push by remember { mutableStateOf(store.pushUrl) }
     var cid by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -136,6 +137,7 @@ fun SettingsScreen(api: VivaraApi, store: SessionStore, onBack: () -> Unit, onSi
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     ScreenScaffold(title = "Settings", onBack = onBack) { padding ->
         Column(
@@ -172,6 +174,22 @@ fun SettingsScreen(api: VivaraApi, store: SessionStore, onBack: () -> Unit, onSi
                 store.serverUrl = server
                 message = "Server address saved"
             }) { Text("Save address") }
+
+            SectionTitle("Notification server")
+            OutlinedTextField(
+                value = push,
+                onValueChange = { push = it.trim() },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                supportingText = { Text("Usually the server address on port 3001, e.g. ws://10.0.0.5:3001/push") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedButton(enabled = push.startsWith("ws://") || push.startsWith("wss://"), onClick = {
+                store.pushUrl = push
+                message = "Notification server saved. Reconnecting…"
+                app.vivara.push.PushService.stop(context)
+                app.vivara.push.PushService.start(context)
+            }) { Text("Save notification server") }
 
             message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             ErrorText(error)

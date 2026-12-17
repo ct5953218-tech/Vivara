@@ -77,11 +77,17 @@ data class MemoryItem(
     val id: Long,
     val type: String,
     val text: String? = null,
-    val mediaKey: String? = null,
     val unlockOn: String? = null,
     val locked: Boolean = false,
     val sealed: Boolean = false,
+    val hidden: Boolean = false,
     val from: String? = null,
+    /** processing, ready or failed (photo, video, voice) */
+    val processingState: String = "ready",
+    val mimeType: String? = null,
+    val durationSeconds: Double? = null,
+    val hasThumb: Boolean = false,
+    val failureReason: String? = null,
     val createdAt: String? = null,
 )
 
@@ -119,3 +125,67 @@ data class ApiErrorBody(val error: ApiErrorDetail)
 
 @Serializable
 data class ApiErrorDetail(val code: String, val message: String = "")
+
+// ---- Milestone 4: media, export, store, push, updates ----
+
+@Serializable
+data class UploadStart(val id: String, val chunkBytes: Int, val chunkCount: Int)
+
+@Serializable
+data class UploadStatus(val id: String, val status: String, val chunkCount: Int, val received: List<Int> = emptyList(), val itemId: Long? = null)
+
+@Serializable
+data class UploadComplete(val itemId: Long, val processingState: String, val sealed: Boolean = false)
+
+@Serializable
+data class MediaLink(val url: String, val expiresAt: String = "")
+
+@Serializable
+data class MediaLinks(val mimeType: String? = null, val durationSeconds: Double? = null, val main: MediaLink, val thumb: MediaLink? = null)
+
+@Serializable
+data class ExportStart(val id: String, val status: String)
+
+@Serializable
+data class ExportStatus(
+    val id: String,
+    /** building, ready, failed, expired */
+    val status: String,
+    val sizeBytes: Long? = null,
+    val availableUntil: String? = null,
+    val download: MediaLink? = null,
+)
+
+@Serializable
+data class StoreItem(
+    val id: Long,
+    /** theme, font, effect, music, storage */
+    val type: String,
+    val name: String,
+    val description: String = "",
+    val price: Int = 0,
+    val owned: Boolean = false,
+    val hasAsset: Boolean = false,
+)
+
+@Serializable
+data class StoreItemsResponse(val items: List<StoreItem> = emptyList())
+
+@Serializable
+data class AppVersion(
+    val latest: String,
+    val minimum: String,
+    val message: String = "",
+    val updateAvailable: Boolean? = null,
+    val updateRequired: Boolean? = null,
+)
+
+@Serializable
+data class VivaraEvent(val id: Long, val kind: String, val payload: kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.JsonObject(emptyMap()), val createdAt: String? = null)
+
+@Serializable
+data class EventsResponse(val events: List<VivaraEvent> = emptyList())
+
+/** A message from the push server: {"type":"events","events":[...]} or hello/pong. */
+@Serializable
+data class PushMessage(val type: String, val events: List<VivaraEvent> = emptyList())

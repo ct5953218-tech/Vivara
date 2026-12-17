@@ -58,6 +58,7 @@ fun HomeScreen(
     onOpenMemory: (Long) -> Unit,
     onMyQr: () -> Unit,
     onSettings: () -> Unit,
+    onStore: () -> Unit,
     onSignedOut: () -> Unit,
 ) {
     var gifts by remember { mutableStateOf<List<OwnedGift>>(emptyList()) }
@@ -85,6 +86,7 @@ fun HomeScreen(
         title = "Vivara",
         onBack = null,
         actions = {
+            TextButton(onClick = onStore) { Text("Store") }
             TextButton(onClick = onMyQr) { Text("My QR") }
             IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Settings") }
         },
