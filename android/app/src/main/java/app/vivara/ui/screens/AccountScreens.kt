@@ -48,7 +48,6 @@ import kotlinx.coroutines.launch
 @Composable
 fun SignInScreen(api: VivaraApi, store: SessionStore, onSignedIn: () -> Unit) {
     var server by remember { mutableStateOf(store.serverUrl) }
-    var push by remember { mutableStateOf(store.pushUrl) }
     var cid by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -133,6 +132,7 @@ fun MyQrScreen(api: VivaraApi, store: SessionStore, onBack: () -> Unit) {
 fun SettingsScreen(api: VivaraApi, store: SessionStore, onBack: () -> Unit, onSignedOut: () -> Unit) {
     var name by remember { mutableStateOf(store.displayName.orEmpty()) }
     var server by remember { mutableStateOf(store.serverUrl) }
+    var push by remember { mutableStateOf(store.pushUrl) }
     var message by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }

@@ -24,10 +24,9 @@ export interface PushServer {
 }
 
 function tokenFrom(req: IncomingMessage): string | null {
+  // Header only: a token in the address would end up in proxy access logs.
   const header = req.headers.authorization;
-  if (header?.startsWith('Bearer ')) return header.slice(7);
-  const url = new URL(req.url ?? '/', 'http://x');
-  return url.searchParams.get('token');
+  return header?.startsWith('Bearer ') ? header.slice(7) : null;
 }
 
 export async function startPush(config: Config, db: pg.Pool, port = config.pushPort): Promise<PushServer> {
