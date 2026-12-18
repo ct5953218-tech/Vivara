@@ -8,7 +8,9 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
 import androidx.media3.common.MediaItem
+import androidx.annotation.OptIn
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Presentation
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
@@ -36,6 +38,7 @@ data class PreparedMedia(val file: File, val mimeType: String, val type: String)
  * videos to 720p H.264/AAC (at most 3 minutes), voice already recorded as AAC.
  * The server checks and processes everything again; this only saves upload time and data.
  */
+@OptIn(markerClass = [UnstableApi::class]) // Media3 Transformer and Presentation are marked unstable
 object MediaPrep {
     const val PHOTO_MAX_PX = 2500
     const val PHOTO_MAX_BYTES = 5L * 1024 * 1024

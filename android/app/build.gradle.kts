@@ -41,6 +41,13 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    lint {
+        // Print every finding in the build log (CI reads it there).
+        textReport = true
+        textOutput = file("stdout")
+        abortOnError = true
+    }
 }
 
 dependencies {
