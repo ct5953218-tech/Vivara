@@ -26,7 +26,11 @@ jobs:
       - name: Build debug app
         run: ./gradlew --no-daemon assembleDebug
       - name: Lint
-        run: ./gradlew --no-daemon lintDebug
+        run: |
+          status=0
+          ./gradlew --no-daemon lintDebug || status=$?
+          cat app/build/reports/lint-results.txt 2>/dev/null || true
+          exit $status
       - uses: actions/upload-artifact@v4
         if: always()
         with:

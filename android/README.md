@@ -2,8 +2,9 @@
 
 Native Kotlin app with Jetpack Compose for Android 8.0 (API 26) and newer.
 
-> **Not yet compiled.** This code was written in a workspace without access to the Android SDK,
-> so the first build happens in Android Studio. Send any build errors back to be fixed.
+> **Builds automatically on GitHub.** Every push builds the app, runs the unit tests and lint
+> (Actions → "Android app"); the debug APK is attached to each run as `vivara-debug-apk`.
+> It has not yet been tried on real phones.
 
 ## What works in this version
 

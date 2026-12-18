@@ -45,7 +45,7 @@ android {
     lint {
         // Print every finding in the build log (CI reads it there).
         textReport = true
-        textOutput = file("stdout")
+        textOutput = file("build/reports/lint-results.txt")
         abortOnError = true
     }
 }
